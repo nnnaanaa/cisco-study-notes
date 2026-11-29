@@ -125,6 +125,10 @@
     refbw: { help: "<1-4294967>", desc: "基準の帯域幅（Mbps）", parse: (t) => numIn(t, 1, 4294967) },
     stpcost: { help: "<1-200000000>", desc: "ポートのコスト（GigabitEthernet の既定は 4）", parse: (t) => numIn(t, 1, 200000000) },
     pprio: { help: "<0-240>", desc: "ポートの優先度（16 の倍数。既定 128）", parse: (t) => numIn(t, 0, 240) },
+    xacl: { help: "<100-199>", desc: "拡張アクセスリストの番号", parse: (t) => numIn(t, 100, 199) },
+    aclref: { help: "WORD", desc: "アクセスリストの番号か名前", parse: (t) => (/^[\w-]{1,32}$/.test(t) ? t : null) },
+    aseq: { help: "<1-2147483647>", desc: "行の番号（シーケンス番号）", parse: (t) => numIn(t, 1, 2147483647) },
+    num: { help: "<0-99999>", desc: "数", parse: (t) => numIn(t, 0, 99999) },
     acl: { help: "<1-99>", desc: "標準アクセスリストの番号", parse: (t) => numIn(t, 1, 99) },
     hgrp: { help: "<0-255>", desc: "HSRP のグループ番号", parse: (t) => numIn(t, 0, 255) },
     hprio: { help: "<0-255>", desc: "優先度（既定 100、大きい方が Active）", parse: (t) => numIn(t, 0, 255) },
@@ -156,6 +160,12 @@
     clear: "リセットする", process: "プロセス", ping: "疎通を確かめる", connected: "直結の経路",
     "port-priority": "ポートの優先度（隣のスイッチのルートポートの選び方に効く）", guard: "ガード（ルートガードなど）", errdisable: "err-disabled の設定",
     recovery: "err-disabled から自動で戻す", cause: "原因", "err-disabled": "err-disabled のポートだけ", inconsistentports: "不整合で止めているポート",
+    "access-group": "インタフェースにアクセスリストを付ける", "access-class": "VTY にアクセスリストを付ける", line: "コンソール・VTY の設定", vty: "リモートログイン（Telnet・SSH）",
+    console: "コンソール", transport: "使えるプロトコル", input: "入ってくる接続", ssh: "SSH", telnet: "Telnet", login: "ログインの方法", local: "ローカルのユーザで認証",
+    password: "パスワード", secret: "パスワード（ハッシュで保存）", username: "ユーザ", privilege: "権限のレベル", "domain-name": "ドメイン名", domain: "ドメイン",
+    crypto: "暗号", key: "鍵", generate: "作る", rsa: "RSA の鍵", modulus: "鍵の長さ（ビット）", service: "サービスの設定", "password-encryption": "パスワードを見えにくくする（type 7）",
+    aaa: "AAA", "new-model": "AAA を使い始める", standard: "標準 ACL（送信元だけを見る）", extended: "拡張 ACL（宛先・プロトコル・ポートも見る）", remark: "メモ",
+    "exec-timeout": "操作がないと切る時間", in: "入ってくるとき", out: "出ていくとき",
     standby: "HSRP", preempt: "優先度が高ければ Active を奪う", version: "バージョン", nat: "NAT", inside: "内側（LAN 側）", outside: "外側（インターネット側）",
     source: "送信元のアドレスを変換", list: "アクセスリストで変換する相手を選ぶ", pool: "変換に使うアドレスの範囲", overload: "ポート番号で多重化する（PAT）",
     static: "1対1で固定して変換", netmask: "マスク", "access-list": "アクセスリスト", "access-lists": "アクセスリストの一覧", permit: "許可", deny: "拒否",
@@ -248,7 +258,7 @@
     return { mode: null, access: 1, native: 1, allowed: null, nonego: false, encap: null, group: null, gmode: null, shut: false, desc: "", portfast: false, bpduguard: null,
       stpCost: null, stpVlanCost: {}, stpPrio: null, stpVlanPrio: {}, guard: null, errdis: null,
       ip: null, ospfPid: null, ospfArea: null, ospfCost: null, ospfPrio: null, ospfNet: null, hello: null, dead: null,
-      standby: {}, hsrpVersion: null, nat: null };
+      standby: {}, hsrpVersion: null, nat: null, aclIn: null, aclOut: null };
   }
   const L2KEYS = ["mode", "access", "native", "allowed", "nonego", "encap"];
   function copyL2(from, to) {
@@ -276,7 +286,9 @@
       bridges: Object.assign({}, def.bridges || {}),
       warned: new Set(),
       ospf: null, bgp: null, routeTimes: {}, adjUp: new Set(), bgpUp: new Set(), pending: null,
-      acls: {}, natStatic: [], natDynamic: [], pools: {}, ntp: [], hsrpMem: {}, ntpServers: def.ntpServers || {}, natDest: def.natDest || null,
+      acls: {}, natStatic: [], natDynamic: [], pools: {}, ntp: [], hsrpMem: {}, ntpServers: def.ntpServers || {}, natDest: def.natDest || null, flows: def.flows || null,
+      xacls: {}, users: {}, domain: null, rsaBits: null, sshVer: null, pwEncrypt: false, enableSecret: null, aaa: false,
+      lines: { vty: { transport: null, login: null, password: null, acl: null }, con: { transport: null, login: null, password: null, acl: null } },
     };
     if (router) {
       // ルータのポートは、最初は shutdown（IOS と同じ）
@@ -1038,11 +1050,14 @@
     if (c.ospfArea != null) out.push(" ip ospf " + c.ospfPid + " area " + c.ospfArea);
     if (c.ospfCost) out.push(" ip ospf cost " + c.ospfCost);
     out.push(...svcIfLines(st, k));
+    if (c.aclIn) out.push(" ip access-group " + c.aclIn + " in");
+    if (c.aclOut) out.push(" ip access-group " + c.aclOut + " out");
     if (c.shut) out.push(" shutdown");
     return out;
   }
   function showRunRouter(st) {
     const body = ["!", "version 17.9", "hostname " + st.host, "!"];
+    body.push(...secureHeadLines(st));
     Object.keys(st.ifs).sort(ifSortRun).forEach((k) => body.push(...routerIfLines(st, k), "!"));
     if (st.ospf) {
       const o = st.ospf;
@@ -1063,6 +1078,8 @@
       body.push("!");
     }
     body.push(...svcGlobalLines(st));
+    body.push(...secureAclLines(st));
+    body.push(...secureLineLines(st));
     body.push("end");
     return withHeader(body);
   }
@@ -1403,7 +1420,6 @@
     ["user priv", "show standby brief", (c) => c.out(showStandbyBrief(c.st)), "rt"],
     ["user priv", "show ip nat translations", (c) => c.out(showNatTranslations(c.st)), "rt"],
     ["user priv", "show ip nat statistics", (c) => c.out(showNatStatistics(c.st)), "rt"],
-    ["user priv", "show access-lists", (c) => c.out(showAccessLists(c.st)), "rt"],
     ["user priv", "show ntp associations", (c) => c.out(showNtpAssociations(c.st)), "rt"],
     ["user priv", "show ntp status", (c) => c.out(showNtpStatus(c.st)), "rt"],
 
@@ -1447,6 +1463,266 @@
     c.st.natDynamic.push(Object.assign({ acl: c.args[0] }, rule));
   }
   ROUTER_DEFS.push(...SVC_DEFS);
+
+
+  // ---------------------------------------------------------------- ルータ: 拡張 ACL・名前付き ACL、ログインの保護
+  const PORT_NAMES = { www: 80, telnet: 23, ftp: 21, smtp: 25, domain: 53, pop3: 110, bgp: 179, ntp: 123, snmp: 161, tftp: 69 };
+  const PORT_SHOW = { 80: "www", 23: "telnet", 21: "ftp", 25: "smtp", 53: "domain", 110: "pop3", 179: "bgp", 123: "ntp", 161: "snmp", 69: "tftp" };
+  // "any" ／ "host A.B.C.D" ／ "A.B.C.D W.X.Y.Z" を読む。読めた単語の数も返す
+  function parseAddr(w, i, std) {
+    if (w[i] === "any") return { a: { any: true }, n: 1 };
+    if (w[i] === "host" && parseIp(w[i + 1])) return { a: { host: parseIp(w[i + 1]) }, n: 2 };
+    const ip = parseIp(w[i]);
+    if (!ip) return null;
+    const wild = parseIp(w[i + 1]);
+    if (wild) return { a: { addr: ip, wild }, n: 2 };
+    return std ? { a: { host: ip }, n: 1 } : null; // 標準 ACL はアドレスだけなら1台
+  }
+  function parsePort(w, i) {
+    if (w[i] !== "eq") return { p: null, n: 0 };
+    const v = w[i + 1];
+    const n = /^\d+$/.test(v || "") ? +v : PORT_NAMES[(v || "").toLowerCase()];
+    return n >= 0 && n <= 65535 ? { p: n, n: 2 } : null;
+  }
+  // ACL の1行（permit・deny の後ろ）を読む
+  function parseAce(text, ext) {
+    const w = text.trim().split(/\s+/).map((x) => x.toLowerCase());
+    let i = 0;
+    const e = { ext };
+    if (ext) {
+      if (!["ip", "tcp", "udp", "icmp"].includes(w[i])) return null;
+      e.proto = w[i++];
+    }
+    const s = parseAddr(w, i, !ext);
+    if (!s) return null;
+    e.src = s.a; i += s.n;
+    if (ext) {
+      if (e.proto === "tcp" || e.proto === "udp") { const sp = parsePort(w, i); if (!sp) return null; e.sport = sp.p; i += sp.n; }
+      const d = parseAddr(w, i, false);
+      if (!d) return null;
+      e.dst = d.a; i += d.n;
+      if (e.proto === "tcp" || e.proto === "udp") { const dp = parsePort(w, i); if (!dp) return null; e.dport = dp.p; i += dp.n; }
+      if (e.proto === "icmp" && /^(echo|echo-reply)$/.test(w[i] || "")) e.icmp = w[i++];
+    }
+    if (w[i] === "log") { e.log = true; i++; }
+    return i === w.length ? e : null;
+  }
+  const addrHit = (a, ip) => a.any || (a.host ? a.host === ip : wildMatch(ip, a.addr, a.wild));
+  const addrText = (a) => (a.any ? "any" : a.host ? "host " + a.host : a.addr + " " + a.wild);
+  const portText = (p) => (p == null ? "" : " eq " + (PORT_SHOW[p] || p));
+  function aceText(e) {
+    if (e.remark != null) return "remark " + e.remark;
+    if (!e.ext) return e.action + " " + (e.src.any ? "any" : e.src.host ? (e.forRun ? "host " : "") + e.src.host : e.src.addr + (e.forRun ? " " : ", wildcard bits ") + e.src.wild) + (e.log ? " log" : "");
+    return e.action + " " + e.proto + " " + addrText(e.src) + portText(e.sport) + " " + addrText(e.dst) + portText(e.dport) + (e.icmp ? " " + e.icmp : "") + (e.log ? " log" : "");
+  }
+  // ACL を探す（番号の標準 ACL は NAT と同じ st.acls、それ以外は st.xacls）
+  function findAcl(st, name) {
+    if (st.xacls[name]) return st.xacls[name];
+    if (st.acls[name]) return { type: "standard", entries: st.acls[name].map((e) => ({ ext: false, action: e.action, src: e.any ? { any: true } : e.host ? { host: e.host } : { addr: e.addr, wild: e.wild }, seq: e.seq })) };
+    return null;
+  }
+  // パケットを ACL に当てはめる。ACL が無ければ通す（IOS と同じ）。最後は見えない deny
+  function aclEval(st, name, pkt) {
+    const acl = findAcl(st, name);
+    if (!acl) return { permit: true };
+    for (let i = 0; i < acl.entries.length; i++) {
+      const e = acl.entries[i];
+      if (e.remark != null) continue;
+      if (!addrHit(e.src, pkt.src)) continue;
+      if (e.ext) {
+        if (e.proto !== "ip" && e.proto !== pkt.proto) continue;
+        if (!addrHit(e.dst, pkt.dst)) continue;
+        if (e.dport != null && e.dport !== pkt.dport) continue;
+      }
+      return { permit: e.action === "permit", seq: e.seq, name };
+    }
+    return { permit: false, implicit: true, name };
+  }
+  // ログインできるか（line vty の設定、SSH の準備、access-class）
+  function vtyLogin(st, f) {
+    const L = st.lines.vty;
+    const allowed = L.transport == null ? ["telnet", "ssh"] : L.transport;
+    if (!allowed.includes(f.proto)) return { ok: false, why: "transport input で許可されていない" };
+    if (f.proto === "ssh" && !(st.rsaBits && st.domain)) return { ok: false, why: "SSH の準備（RSA の鍵）ができていない" };
+    if (f.proto === "ssh" && st.sshVer !== 2 && f.v2) return { ok: false, why: "SSH v2 になっていない" };
+    if (L.login === "local") { if (!Object.keys(st.users).length) return { ok: false, why: "ユーザがいない" }; return { ok: true }; }
+    if (L.login === "line" && L.password) return f.proto === "ssh" ? { ok: false, why: "SSH にはユーザ名が要る（login local）" } : { ok: true };
+    return { ok: false, why: "ログインの方法（login local など）が決まっていない" };
+  }
+  // 演習の通信（lab.flows）が通るか。インタフェースの ACL（in と out）と、機器へのログインを見る
+  function flowResults(st, flows) {
+    return (flows || []).map((f) => {
+      const hits = [];
+      const step = (aclName, pkt) => { if (!aclName) return true; const r = aclEval(st, aclName, pkt); hits.push(r); return r.permit; };
+      const pkt = { src: f.src, dst: f.dst || "vty", proto: f.vty ? "tcp" : f.proto, dport: f.vty ? (f.proto === "ssh" ? 22 : 23) : f.dport };
+      const inIf = st.ifs[f.from];
+      if (!inIf || !linkUp(st, f.from)) return { f, ok: false, why: "インタフェースが動いていない", hits };
+      if (!step(inIf.aclIn, pkt)) return { f, ok: false, why: f.from + " の in の ACL（" + inIf.aclIn + "）で止められた", hits };
+      if (f.vty) {
+        const L = st.lines.vty;
+        if (L.acl && !step(L.acl, pkt)) return { f, ok: false, why: "access-class（" + L.acl + "）で止められた", hits };
+        const r = vtyLogin(st, f);
+        return { f, ok: r.ok, why: r.why, hits };
+      }
+      const outIf = st.ifs[f.to];
+      if (!outIf || !linkUp(st, f.to)) return { f, ok: false, why: "インタフェースが動いていない", hits };
+      if (!step(outIf.aclOut, pkt)) return { f, ok: false, why: f.to + " の out の ACL（" + outIf.aclOut + "）で止められた", hits };
+      return { f, ok: true, hits };
+    });
+  }
+  const flowOk = (st, name) => { const r = flowResults(st, st.flows).find((x) => x.f.name === name); return !!r && r.ok; };
+
+  function aclMatches(st) {
+    const m = {};
+    flowResults(st, st.flows).forEach((r) => r.hits.forEach((h) => { if (h.seq != null) { const k = h.name + "|" + h.seq; m[k] = (m[k] || 0) + 5; } }));
+    return m;
+  }
+  function showAllAcls(st) {
+    const out = [];
+    const m = aclMatches(st);
+    // NAT で使っている標準 ACL は、変換された端末の数も matches に足す
+    const natRows = natTranslations(st);
+    Object.keys(st.acls).forEach((n) => st.acls[n].forEach((e) => {
+      const hits = natRows.filter((r) => r.host && (e.any || (e.host ? e.host === r.host : wildMatch(r.host, e.addr, e.wild)))).length;
+      if (hits) m[n + "|" + e.seq] = (m[n + "|" + e.seq] || 0) + hits;
+    }));
+    const names = [...new Set(Object.keys(st.acls).concat(Object.keys(st.xacls)))].sort((a, b) => (isNaN(a) || isNaN(b) ? String(a).localeCompare(String(b)) : a - b));
+    names.forEach((n) => {
+      const acl = findAcl(st, n);
+      out.push((acl.type === "extended" ? "Extended" : "Standard") + " IP access list " + n);
+      acl.entries.forEach((e) => {
+        if (e.remark != null) return;
+        const hit = m[n + "|" + e.seq] || 0;
+        out.push("    " + e.seq + " " + aceText(e) + (hit ? " (" + hit + " matches)" : ""));
+      });
+    });
+    return out;
+  }
+  function showIpInt(st, k) {
+    const c = st.ifs[k];
+    if (!c) return ["%Invalid interface type and number"];
+    const up = linkUp(st, k);
+    const out = [longIf(k) + " is " + (c.shut ? "administratively down" : up ? "up" : "down") + ", line protocol is " + (up ? "up" : "down")];
+    if (c.ip) out.push("  Internet address is " + c.ip.addr + "/" + ifLen(c), "  Broadcast address is 255.255.255.255", "  MTU is 1500 bytes");
+    else out.push("  Internet protocol processing disabled");
+    out.push("  Outgoing Common access list is not set", "  Outgoing access list is " + (c.aclOut || "not set"), "  Inbound Common access list is not set", "  Inbound  access list is " + (c.aclIn || "not set"));
+    return out;
+  }
+  function showIpSsh(st) {
+    if (!st.rsaBits || !st.domain) return ["SSH Disabled - version 1.99", "%Please create RSA keys to enable SSH (and of atleast 768 bits for SSH v2)."];
+    return ["SSH Enabled - version " + (st.sshVer === 2 ? "2.0" : "1.99"), "Authentication methods:publickey,keyboard-interactive,password", "Authentication timeout: 120 secs; Authentication retries: 3"];
+  }
+  const fakeHash = (s) => "$9$" + Buffer_like(s);
+  function Buffer_like(s) { let h = 0; for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h.toString(36) + "Xq7mKcPz2Lw" + (h % 97).toString(36); }
+  function secureHeadLines(st) {
+    const out = [];
+    if (st.pwEncrypt) out.push("service password-encryption");
+    if (st.enableSecret) out.push("enable secret 9 " + fakeHash(st.enableSecret));
+    if (st.aaa) out.push("aaa new-model");
+    Object.keys(st.users).forEach((u) => out.push("username " + u + (st.users[u].priv != null ? " privilege " + st.users[u].priv : "") + " secret 9 " + fakeHash(st.users[u].secret)));
+    if (st.domain) out.push("ip domain name " + st.domain);
+    if (st.sshVer === 2) out.push("ip ssh version 2");
+    if (out.length) out.push("!");
+    return out;
+  }
+  function secureAclLines(st) {
+    const out = [];
+    Object.keys(st.xacls).forEach((n) => {
+      const a = st.xacls[n];
+      if (/^\d+$/.test(n)) a.entries.forEach((e) => out.push("access-list " + n + " " + aceText(Object.assign({ forRun: true }, e))));
+      else { out.push("ip access-list " + a.type + " " + n); a.entries.forEach((e) => out.push(" " + e.seq + " " + aceText(Object.assign({ forRun: true }, e)))); }
+    });
+    if (Object.keys(st.xacls).length) out.push("!");
+    return out;
+  }
+  function secureLineLines(st) {
+    const out = [];
+    [["con", "line con 0"], ["vty", "line vty 0 4"]].forEach(([k, head]) => {
+      const L = st.lines[k];
+      out.push(head);
+      if (L.acl) out.push(" access-class " + L.acl + " in");
+      if (L.password) out.push(" password " + (st.pwEncrypt ? "7 0822455D0A16" : L.password));
+      if (L.login === "local") out.push(" login local");
+      else if (L.login === "line") out.push(" login");
+      if (L.transport) out.push(" transport input " + (L.transport.length === 2 ? "telnet ssh" : L.transport[0] || "none"));
+    });
+    out.push("!");
+    return out;
+  }
+  function aclAddX(c, name, type, text, seq) {
+    const st = c.st;
+    if (!st.xacls[name]) st.xacls[name] = { type, entries: [] };
+    const acl = st.xacls[name];
+    const rm = text.match(/^remark\s+(.*)$/i);
+    if (rm) { acl.entries.push({ remark: rm[1], seq: (acl.entries.length ? Math.max(...acl.entries.map((x) => x.seq)) : 0) + 10 }); return true; }
+    const m = text.match(/^(permit|deny)\s+(.*)$/i);
+    if (!m) return false;
+    const e = parseAce(m[2], acl.type === "extended");
+    if (!e) return false;
+    e.action = m[1].toLowerCase();
+    e.seq = seq != null ? seq : (acl.entries.length ? Math.max(...acl.entries.map((x) => x.seq)) : 0) + 10;
+    acl.entries = acl.entries.filter((x) => x.seq !== e.seq).concat([e]).sort((a, b) => a.seq - b.seq);
+    return true;
+  }
+  const badAce = (c) => c.out(["% Invalid input detected（この形の行は演習では読めない。例: permit tcp any host 10.0.0.100 eq www）"]);
+
+  const SECURE_DEFS = [
+    ["user priv", "show access-lists", (c) => c.out(showAllAcls(c.st)), "rt"],
+    ["user priv", "show ip access-lists", (c) => c.out(showAllAcls(c.st)), "rt"],
+    ["user priv", "show ip interface <if>", (c) => c.out(showIpInt(c.st, c.args[0])), "rt"],
+    ["user priv", "show ip ssh", (c) => c.out(showIpSsh(c.st)), "rt"],
+
+    ["config", "access-list <xacl> <line>", (c) => { if (!aclAddX(c, String(c.args[0]), "extended", c.args[1])) badAce(c); }, "rt"],
+    ["config", "access-list <acl> remark <line>", () => {}, "rt"],
+    ["config", "ip access-list (standard|extended) <word>", (c) => {
+      const type = c.cmd.ctx.includes("extended") ? "extended" : "standard", n = c.args[0];
+      if (st_hasConflict(c.st, n, type)) { c.out(["% A named " + (type === "extended" ? "standard" : "extended") + " IP access list with this name already exists"]); return; }
+      if (!c.st.xacls[n]) c.st.xacls[n] = { type, entries: [] };
+      c.st.mode = type === "extended" ? "nacle" : "nacls"; c.st.ctx = n;
+    }, "rt"],
+    ["config", "no ip access-list (standard|extended) <word>", (c) => delete c.st.xacls[c.args[0]], "rt"],
+    ["config", "no access-list <xacl>", (c) => delete c.st.xacls[String(c.args[0])], "rt"],
+    ["nacls nacle", "(permit|deny) <line>", (c) => { if (!aclAddX(c, c.st.ctx, null, c.cmd.ctx.split(" ")[0] + " " + c.args[0])) badAce(c); }, "rt"],
+    ["nacls nacle", "<aseq> (permit|deny) <line>", (c) => { if (!aclAddX(c, c.st.ctx, null, c.cmd.ctx.split(" ")[1] + " " + c.args[1], c.args[0])) badAce(c); }, "rt"],
+    ["nacls nacle", "no <aseq>", (c) => { const a = c.st.xacls[c.st.ctx]; a.entries = a.entries.filter((e) => e.seq !== c.args[0]); }, "rt"],
+    ["nacls nacle", "remark <line>", (c) => { const a = c.st.xacls[c.st.ctx]; a.entries.push({ remark: c.args[0], seq: (a.entries.length ? Math.max(...a.entries.map((x) => x.seq)) : 0) + 10 }); }, "rt"],
+    ["if", "ip access-group <aclref> (in|out)", (c) => ospfOnIfs(c, (i) => (c.cmd.ctx.endsWith("in") ? (i.aclIn = c.args[0]) : (i.aclOut = c.args[0]))), "rt"],
+    ["if", "no ip access-group <aclref> (in|out)", (c) => ospfOnIfs(c, (i) => (c.cmd.ctx.endsWith("in") ? (i.aclIn = null) : (i.aclOut = null))), "rt"],
+
+    ["config", "line vty <num> <num>", (c) => { c.st.mode = "line"; c.st.ctx = "vty"; }, "rt"],
+    ["config", "line console 0", (c) => { c.st.mode = "line"; c.st.ctx = "con"; }, "rt"],
+    ["line", "transport input (ssh|telnet|all|none)", (c) => { const v = c.cmd.ctx.split(" ").pop(); c.st.lines[c.st.ctx].transport = v === "all" ? ["telnet", "ssh"] : v === "none" ? [] : [v]; }, "rt"],
+    ["line", "transport input (telnet ssh|ssh telnet)", (c) => (c.st.lines[c.st.ctx].transport = ["telnet", "ssh"]), "rt"],
+    ["line", "login local", (c) => (c.st.lines[c.st.ctx].login = "local"), "rt"],
+    ["line", "login", (c) => (c.st.lines[c.st.ctx].login = "line"), "rt"],
+    ["line", "no login", (c) => (c.st.lines[c.st.ctx].login = null), "rt"],
+    ["line", "password <word>", (c) => (c.st.lines[c.st.ctx].password = c.args[0]), "rt"],
+    ["line", "access-class <aclref> in", (c) => (c.st.lines[c.st.ctx].acl = c.args[0]), "rt"],
+    ["line", "no access-class <aclref> in", (c) => (c.st.lines[c.st.ctx].acl = null), "rt"],
+    ["line", "exec-timeout <num> <num>", () => {}, "rt"],
+
+    ["config", "enable secret <word>", (c) => (c.st.enableSecret = c.args[0]), "rt"],
+    ["config", "username <word> secret <word>", (c) => (c.st.users[c.args[0]] = { secret: c.args[1] }), "rt"],
+    ["config", "username <word> privilege <num> secret <word>", (c) => (c.st.users[c.args[0]] = { secret: c.args[2], priv: c.args[1] }), "rt"],
+    ["config", "no username <word>", (c) => delete c.st.users[c.args[0]], "rt"],
+    ["config", "ip domain-name <word>", (c) => (c.st.domain = c.args[0]), "rt"],
+    ["config", "ip domain name <word>", (c) => (c.st.domain = c.args[0]), "rt"],
+    ["config", "crypto key generate rsa modulus <num>", (c) => rsaGen(c, c.args[0]), "rt"],
+    ["config", "crypto key generate rsa", (c) => rsaGen(c, 1024), "rt"],
+    ["config", "ip ssh version 2", (c) => (c.st.sshVer = 2), "rt"],
+    ["config", "no ip ssh version", (c) => (c.st.sshVer = null), "rt"],
+    ["config", "service password-encryption", (c) => (c.st.pwEncrypt = true), "rt"],
+    ["config", "aaa new-model", (c) => (c.st.aaa = true), "rt"],
+  ];
+  function st_hasConflict(st, n, type) { return !!st.xacls[n] && st.xacls[n].type !== type; }
+  function rsaGen(c, bits) {
+    if (!c.st.domain) { c.out(["% Please define a domain-name first."]); return; }
+    if (bits < 360 || bits > 4096) { c.out(["% Modulus must be between 360 and 4096"]); return; }
+    c.out(["The name for the keys will be: " + c.st.host + "." + c.st.domain, "", "% The key modulus size is " + bits + " bits", "% Generating " + bits + " bit RSA keys, keys will be non-exportable...", "[OK] (elapsed time was 1 seconds)"]);
+    c.st.rsaBits = bits;
+    c.log("%SSH-5-ENABLED: SSH 1.99 has been enabled");
+  }
+  ROUTER_DEFS.push(...SECURE_DEFS);
 
   // ルータの動きから出るログ（隣接の変化、エリアの不一致、BGP の接続）
   function routerLogs(st, log) {
@@ -1541,9 +1817,9 @@
     ["priv", "write", (c) => c.out(["Building configuration...", "[OK]"])],
     ["priv", "copy running-config startup-config", (c) => c.out(["Destination filename [startup-config]? ", "Building configuration...", "[OK]"])],
 
-    ["config if vlan rospf rbgp", "end", (c) => endConfig(c)],
+    ["config if vlan rospf rbgp nacls nacle line", "end", (c) => endConfig(c)],
     ["config", "exit", (c) => endConfig(c)],
-    ["if vlan rospf rbgp", "exit", (c) => { c.st.mode = "config"; c.st.ctx = null; }],
+    ["if vlan rospf rbgp nacls nacle line", "exit", (c) => { c.st.mode = "config"; c.st.ctx = null; }],
     ["config", "hostname <word>", (c) => (c.st.host = c.args[0])],
     ["config", "vlan <vlans>", (c) => {
       c.args[0].forEach((v) => { if (!c.st.vlans.has(v)) c.st.vlans.set(v, vlanName(v)); });
@@ -1694,7 +1970,7 @@
   }
 
   const CMDS = { sw: compile(DEFS, "sw"), rt: compile(DEFS.concat(ROUTER_DEFS), "rt") };
-  const CONFIG_MODES = ["config", "if", "vlan", "rospf", "rbgp"];
+  const CONFIG_MODES = ["config", "if", "vlan", "rospf", "rbgp", "nacls", "nacle", "line"];
 
   // ---------------------------------------------------------------- 機器の動きから出るログ
   function afterCommand(st, log) {
@@ -2481,12 +2757,155 @@
       ],
     },
 
+
+    // ---------------------------------------------------------------- セキュリティ
+    "acl-ext": {
+      title: "拡張 ACL でサーバへの通信を絞る",
+      device: "router",
+      figure: '<svg viewBox="0 0 640 170" role="img" aria-label="PCのLANとサーバのLANの間にR1"><path class="ln" d="M170 70 H245 M395 70 H470"/><rect class="pc" x="10" y="40" width="160" height="60" rx="8"/><text class="t" x="90" y="64" text-anchor="middle">PC の LAN</text><text class="s" x="90" y="84" text-anchor="middle">PC1 .10・PC2 .20</text><rect class="sw" x="245" y="42" width="150" height="56" rx="18"/><text class="t" x="320" y="75" text-anchor="middle">R1</text><rect class="pc" x="470" y="40" width="160" height="60" rx="8"/><text class="t" x="550" y="64" text-anchor="middle">サーバの LAN</text><text class="s" x="550" y="84" text-anchor="middle">サーバ .100・プリンタ .200</text><text class="s" x="237" y="62" text-anchor="end">Gi0/0</text><text class="s" x="403" y="62">Gi0/1</text><text class="s" x="207" y="92" text-anchor="middle">192.168.1.0/24</text><text class="s" x="433" y="92" text-anchor="middle">10.0.0.0/24</text><text class="s" x="320" y="140" text-anchor="middle">PC からサーバ（10.0.0.100）へは Web と ping だけ</text></svg>',
+      lead: "PC の LAN からサーバへの通信を、Web と ping だけに絞る。サーバ以外への通信は止めない。",
+      facts: [["Gi0/0", "192.168.1.1/24 → PC の LAN（PC1 192.168.1.10、PC2 192.168.1.20）"], ["Gi0/1", "10.0.0.1/24 → サーバの LAN（サーバ 10.0.0.100、プリンタ 10.0.0.200）"]],
+      goals: [
+        "サーバ 10.0.0.100 へは、Web（TCP 80）と ping だけを通す",
+        "サーバへのほかの通信（Telnet、SSH など）は止める",
+        "サーバ以外（プリンタ 10.0.0.200 など）への通信は止めない",
+        "拡張 ACL は送信元に近いところ（Gi0/0 の in）に置く",
+      ],
+      links: { "Gi0/0": { hosts: ["192.168.1.10", "192.168.1.20"] }, "Gi0/1": { hosts: ["10.0.0.100", "10.0.0.200"] } },
+      flows: [
+        { name: "web", label: "PC1 → サーバの Web（TCP 80）", src: "192.168.1.10", dst: "10.0.0.100", proto: "tcp", dport: 80, from: "Gi0/0", to: "Gi0/1" },
+        { name: "ping", label: "PC1 → サーバへの ping", src: "192.168.1.10", dst: "10.0.0.100", proto: "icmp", from: "Gi0/0", to: "Gi0/1" },
+        { name: "telnet", label: "PC1 → サーバの Telnet（TCP 23）", src: "192.168.1.10", dst: "10.0.0.100", proto: "tcp", dport: 23, from: "Gi0/0", to: "Gi0/1" },
+        { name: "ssh", label: "PC2 → サーバの SSH（TCP 22）", src: "192.168.1.20", dst: "10.0.0.100", proto: "tcp", dport: 22, from: "Gi0/0", to: "Gi0/1" },
+        { name: "print", label: "PC2 → プリンタの印刷（TCP 631）", src: "192.168.1.20", dst: "10.0.0.200", proto: "tcp", dport: 631, from: "Gi0/0", to: "Gi0/1" },
+      ],
+      setup(st) {
+        setIp(st, "Gi0/0", "192.168.1.1", "255.255.255.0");
+        setIp(st, "Gi0/1", "10.0.0.1", "255.255.255.0");
+      },
+      checks: [
+        ["サーバへの Web が通る", (st) => flowOk(st, "web")],
+        ["サーバへの ping が通る", (st) => flowOk(st, "ping")],
+        ["サーバへの Telnet は止まる", (st) => !flowOk(st, "telnet")],
+        ["サーバへの SSH は止まる", (st) => !flowOk(st, "ssh")],
+        ["プリンタへの通信は止まらない", (st) => flowOk(st, "print")],
+        ["拡張 ACL を Gi0/0 の in に置いている", (st) => { const a = st.ifs["Gi0/0"].aclIn && findAcl(st, st.ifs["Gi0/0"].aclIn); return !!a && a.type === "extended"; }],
+      ],
+      hint:
+        "<p>名前付きの拡張 ACL は <code>ip access-list extended 名前</code> で作り、1行ずつ <code>permit tcp 送信元 宛先 eq www</code> のように書く。<br>ACL は<strong>上から順に</strong>見て、最初に一致した行で決まる。<strong>最後には見えない deny any</strong> があるので、ほかを通すなら最後に <code>permit ip any any</code> が要る。<br>インタフェースには <code>ip access-group 名前 in</code> で付ける。「通信を試す」で途中の結果を見られる。</p>",
+      answer: [
+        "enable",
+        "configure terminal",
+        "ip access-list extended TO-SERVER   ! 名前付きの拡張 ACL",
+        " permit tcp 192.168.1.0 0.0.0.255 host 10.0.0.100 eq www   ! サーバへの Web を許可",
+        " permit icmp 192.168.1.0 0.0.0.255 host 10.0.0.100   ! サーバへの ping を許可",
+        " deny ip any host 10.0.0.100   ! サーバへのほかの通信は止める",
+        " permit ip any any   ! ほかの宛先は通す（これがないと全部止まる）",
+        "interface Gi0/0",
+        " ip access-group TO-SERVER in   ! 送信元（PC）に近いところで、入ってくるときに",
+        " end",
+        "show access-lists   ! 行ごとの matches",
+      ],
+    },
+
+    "acl-std": {
+      title: "標準 ACL を置く場所",
+      device: "router",
+      figure: '<svg viewBox="0 0 640 200" role="img" aria-label="R1にPCのLAN、サーバのLAN、ISPがつながる"><path class="ln" d="M170 100 H245 M395 86 L470 46 M395 114 L470 154"/><rect class="pc" x="10" y="70" width="160" height="60" rx="8"/><text class="t" x="90" y="94" text-anchor="middle">PC の LAN</text><text class="s" x="90" y="114" text-anchor="middle">PC1 .10・PC2 .20</text><rect class="sw" x="245" y="72" width="150" height="56" rx="18"/><text class="t" x="320" y="105" text-anchor="middle">R1</text><rect class="pc" x="470" y="16" width="160" height="56" rx="8"/><text class="t" x="550" y="40" text-anchor="middle">サーバの LAN</text><text class="s" x="550" y="58" text-anchor="middle">10.0.0.0/24</text><rect class="box" x="470" y="128" width="160" height="56" rx="18"/><text class="t" x="550" y="152" text-anchor="middle">ISP</text><text class="s" x="550" y="170" text-anchor="middle">インターネット</text><text class="s" x="237" y="92" text-anchor="end">Gi0/0</text><text class="s" x="420" y="58" text-anchor="middle">Gi0/1</text><text class="s" x="420" y="150" text-anchor="middle">Gi0/2</text></svg>',
+      lead: "PC2 だけ、サーバの LAN に入れないようにする。PC2 もインターネットには出られるようにしておく。",
+      facts: [["Gi0/0", "192.168.1.1/24 → PC の LAN（PC1 192.168.1.10、PC2 192.168.1.20）"], ["Gi0/1", "10.0.0.1/24 → サーバの LAN（サーバ 10.0.0.100）"], ["Gi0/2", "203.0.113.1/30 → ISP（インターネット）"]],
+      goals: [
+        "PC2（192.168.1.20）からサーバの LAN への通信を、標準 ACL で止める",
+        "PC1 はサーバの LAN に入れる",
+        "PC2 も PC1 も、インターネットには出られる",
+      ],
+      links: { "Gi0/0": { hosts: ["192.168.1.10", "192.168.1.20"] }, "Gi0/1": { hosts: ["10.0.0.100"] }, "Gi0/2": { hosts: ["203.0.113.2"] } },
+      flows: [
+        { name: "pc2srv", label: "PC2 → サーバの Web", src: "192.168.1.20", dst: "10.0.0.100", proto: "tcp", dport: 80, from: "Gi0/0", to: "Gi0/1" },
+        { name: "pc1srv", label: "PC1 → サーバの Web", src: "192.168.1.10", dst: "10.0.0.100", proto: "tcp", dport: 80, from: "Gi0/0", to: "Gi0/1" },
+        { name: "pc2net", label: "PC2 → インターネットの Web サイト", src: "192.168.1.20", dst: "198.51.100.10", proto: "tcp", dport: 443, from: "Gi0/0", to: "Gi0/2" },
+        { name: "pc1net", label: "PC1 → インターネットの Web サイト", src: "192.168.1.10", dst: "198.51.100.10", proto: "tcp", dport: 443, from: "Gi0/0", to: "Gi0/2" },
+      ],
+      setup(st) {
+        setIp(st, "Gi0/0", "192.168.1.1", "255.255.255.0");
+        setIp(st, "Gi0/1", "10.0.0.1", "255.255.255.0");
+        setIp(st, "Gi0/2", "203.0.113.1", "255.255.255.252");
+      },
+      checks: [
+        ["PC2 からサーバの LAN へは止まる", (st) => !flowOk(st, "pc2srv")],
+        ["PC1 からサーバの LAN へは通る", (st) => flowOk(st, "pc1srv")],
+        ["PC2 はインターネットに出られる", (st) => flowOk(st, "pc2net")],
+        ["PC1 もインターネットに出られる", (st) => flowOk(st, "pc1net")],
+        ["標準 ACL を使っている", (st) => ["Gi0/0", "Gi0/1", "Gi0/2"].some((k) => [st.ifs[k].aclIn, st.ifs[k].aclOut].some((n) => n && findAcl(st, n) && findAcl(st, n).type === "standard"))],
+      ],
+      hint:
+        "<p>標準 ACL は<strong>送信元のアドレスしか見ない</strong>。PC2 の近く（Gi0/0 の in）で止めると、PC2 の<strong>すべての通信</strong>（インターネットも）が止まってしまう。<br>だから標準 ACL は<strong>宛先の近く</strong>に置く。サーバの LAN へ出ていくところ（Gi0/1 の out）で止めれば、ほかの宛先には影響しない。</p>",
+      answer: [
+        "enable",
+        "configure terminal",
+        "access-list 10 deny host 192.168.1.20   ! PC2 を止める",
+        "access-list 10 permit any   ! ほかは通す（最後の見えない deny に注意）",
+        "interface Gi0/1",
+        " ip access-group 10 out   ! 宛先（サーバの LAN）に近いところで、出ていくときに",
+        " end",
+        "show ip interface Gi0/1   ! Outgoing access list is 10",
+      ],
+    },
+
+    vty: {
+      title: "ルータへのログインを守る",
+      device: "router",
+      figure: '<svg viewBox="0 0 640 170" role="img" aria-label="管理用のLANと社員のLANがR1につながる"><path class="ln" d="M170 70 H245 M395 70 H470"/><rect class="pc" x="10" y="40" width="160" height="60" rx="8"/><text class="t" x="90" y="64" text-anchor="middle">管理用の LAN</text><text class="s" x="90" y="84" text-anchor="middle">管理 PC 10.0.99.10</text><rect class="sw" x="245" y="42" width="150" height="56" rx="18"/><text class="t" x="320" y="66" text-anchor="middle">R1</text><text class="s" x="320" y="84" text-anchor="middle">VTY（SSH）</text><rect class="pc" x="470" y="40" width="160" height="60" rx="8"/><text class="t" x="550" y="64" text-anchor="middle">社員の LAN</text><text class="s" x="550" y="84" text-anchor="middle">PC 192.168.1.10</text><text class="s" x="237" y="62" text-anchor="end">Gi0/0</text><text class="s" x="403" y="62">Gi0/1</text><text class="s" x="320" y="140" text-anchor="middle">R1 にログインできるのは、管理用の LAN から SSH だけ</text></svg>',
+      lead: "R1 に SSH でログインできるようにし、管理用の LAN からだけ入れるようにする。Telnet は使わせない。",
+      facts: [["Gi0/0", "10.0.99.1/24 → 管理用の LAN（管理 PC 10.0.99.10）"], ["Gi0/1", "192.168.1.1/24 → 社員の LAN（PC 192.168.1.10）"], ["ユーザ", "admin（パスワード Cisco123）を作る"]],
+      goals: [
+        "SSH を使えるようにする（ドメイン名、RSA の鍵、SSH v2）",
+        "ユーザ admin を作り、そのユーザでログインさせる（login local）",
+        "VTY では SSH だけを許す（Telnet は止める）",
+        "管理用の LAN（10.0.99.0/24）からだけログインできるようにする",
+      ],
+      links: { "Gi0/0": { hosts: ["10.0.99.10"] }, "Gi0/1": { hosts: ["192.168.1.10"] } },
+      flows: [
+        { name: "adminSsh", label: "管理 PC → R1 に SSH", src: "10.0.99.10", from: "Gi0/0", vty: true, proto: "ssh", v2: true },
+        { name: "adminTelnet", label: "管理 PC → R1 に Telnet", src: "10.0.99.10", from: "Gi0/0", vty: true, proto: "telnet" },
+        { name: "userSsh", label: "社員の PC → R1 に SSH", src: "192.168.1.10", from: "Gi0/1", vty: true, proto: "ssh", v2: true },
+      ],
+      setup(st) {
+        setIp(st, "Gi0/0", "10.0.99.1", "255.255.255.0");
+        setIp(st, "Gi0/1", "192.168.1.1", "255.255.255.0");
+      },
+      checks: [
+        ["管理 PC から SSH でログインできる", (st) => flowOk(st, "adminSsh")],
+        ["管理 PC からでも Telnet はできない", (st) => !flowOk(st, "adminTelnet")],
+        ["社員の PC からは SSH でもログインできない", (st) => !flowOk(st, "userSsh")],
+        ["ユーザ admin がいて、login local で認証している", (st) => !!st.users.admin && st.lines.vty.login === "local"],
+        ["SSH v2（ip ssh version 2）", (st) => st.sshVer === 2],
+      ],
+      hint:
+        "<p>SSH には <strong>ドメイン名</strong>（<code>ip domain-name</code>）と <strong>RSA の鍵</strong>（<code>crypto key generate rsa modulus 2048</code>）が要る。<br>VTY の設定は <code>line vty 0 4</code> の中で、<code>login local</code>・<code>transport input ssh</code>。<br>入ってよい送信元は標準 ACL で決め、VTY には <code>access-class 10 in</code> で付ける（インタフェースの <code>ip access-group</code> ではない）。</p>",
+      answer: [
+        "enable",
+        "configure terminal",
+        "ip domain-name example.local   ! RSA の鍵の名前に使う",
+        "crypto key generate rsa modulus 2048   ! SSH に必要な鍵を作る",
+        "ip ssh version 2   ! SSH v2 だけにする",
+        "username admin secret Cisco123   ! ログインに使うユーザ",
+        "access-list 10 permit 10.0.99.0 0.0.0.255   ! 管理用の LAN",
+        "line vty 0 4",
+        " login local   ! ローカルのユーザで認証",
+        " transport input ssh   ! SSH だけ（Telnet は止める）",
+        " access-class 10 in   ! 管理用の LAN からだけ",
+        " end",
+        "show ip ssh   ! SSH Enabled - version 2.0",
+      ],
+    },
+
   };
 
   // ---------------------------------------------------------------- 画面
   function prompt(st) {
     if (st.pending) return st.pending.q;
-    const m = { user: ">", priv: "#", config: "(config)#", if: st.range ? "(config-if-range)#" : "(config-if)#", vlan: "(config-vlan)#", rospf: "(config-router)#", rbgp: "(config-router)#" }[st.mode];
+    const m = { user: ">", priv: "#", config: "(config)#", if: st.range ? "(config-if-range)#" : "(config-if)#", vlan: "(config-vlan)#", rospf: "(config-router)#", rbgp: "(config-router)#", nacls: "(config-std-nacl)#", nacle: "(config-ext-nacl)#", line: "(config-line)#" }[st.mode];
     return st.host + m;
   }
 
@@ -2527,6 +2946,17 @@
     const bHint = mk("ヒント");
     const bAns = mk("模範解答");
     const bReset = mk("最初から");
+    if (lab.flows) {
+      const bFlow = mk("通信を試す");
+      actions.insertBefore(bFlow, bHint);
+      bFlow.addEventListener("click", () => {
+        syncWorld(world);
+        const rs = flowResults(world.devs[world.main], lab.flows);
+        result.innerHTML = '<p class="lab-sum">通信の結果（いまの設定で）</p><ul>' +
+          rs.map((r) => '<li class="' + (r.ok ? "ok" : "ng") + '">' + esc(r.f.label) + " … " + (r.ok ? "通る" : "止まる" + (r.why ? "（" + esc(r.why) + "）" : "")) + "</li>").join("") + "</ul>";
+        result.hidden = false;
+      });
+    }
     const result = el("div", "lab-result");
     result.hidden = true;
     const hint = el("div", "callout tip lab-hint", lab.hint);
@@ -2700,7 +3130,7 @@
       const T = CMDS[st.dev];
       let r = matchCmd(tokens, T[mode] || []);
       // サブモードで通らないコマンドは、1つ上の設定モードで試す（IOS と同じ動き）
-      if (r.error === "invalid" && ["if", "vlan", "rospf", "rbgp"].includes(mode)) {
+      if (r.error === "invalid" && ["if", "vlan", "rospf", "rbgp", "nacls", "nacle", "line"].includes(mode)) {
         const r2 = matchCmd(tokens, T.config);
         if (r2.ok) { st.mode = "config"; st.ctx = null; r = r2; }
       }
@@ -2967,6 +3397,6 @@
       });
     },
     // 試験用（ブラウザのコンソールから動きを確かめる）
-    _test: { newWorld, syncWorld, LABS, newState, matchCmd, tokenize, CMDS, rib, ospfAdj, bgpPeers, hsrpGroups, natTranslations },
+    _test: { flowResults, newWorld, syncWorld, LABS, newState, matchCmd, tokenize, CMDS, rib, ospfAdj, bgpPeers, hsrpGroups, natTranslations },
   };
 })();

@@ -1,0 +1,330 @@
+<h1>セキュリティ（ACL・AAA・CoPP など）</h1>
+
+<div class="chips">
+  <span class="chip">SSH・AAA</span>
+  <span class="chip">標準 ACL・拡張 ACL</span>
+  <span class="chip">CoPP</span>
+  <span class="chip">無線のセキュリティ</span>
+  <span class="chip">802.1X・TrustSec</span>
+</div>
+
+<p>ENCOR のセキュリティ分野（配点 20%）で問われるのは次のとおり。<strong>機器へのアクセスの保護</strong>と <strong>ACL</strong> は設定と確認まで、ほかは<strong>しくみを説明できる</strong>ところまでを目指す。</p>
+
+<table>
+  <thead><tr><th>テーマ</th><th>出題のポイント</th></tr></thead>
+  <tbody>
+    <tr><td><strong>機器へのアクセス</strong></td><td>コンソール・VTY のパスワード、SSH、<strong>AAA</strong>（TACACS+・RADIUS）の設定と確認</td></tr>
+    <tr><td><strong>ACL</strong></td><td>標準 ACL・拡張 ACL の設定と確認、<strong>どこに置くか</strong></td></tr>
+    <tr><td>CoPP</td><td>機器自身（コントロールプレーン）を守るしくみと設定</td></tr>
+    <tr><td>REST API のセキュリティ</td><td>HTTPS、認証のしかた（Basic・トークン）</td></tr>
+    <tr><td>無線のセキュリティ</td><td>PSK、802.1X（EAP）、WebAuth</td></tr>
+    <tr><td>セキュリティの設計</td><td>NGFW、TrustSec、MACsec、802.1X・MAB・WebAuth</td></tr>
+  </tbody>
+</table>
+
+<!-- ============================================================ -->
+<h2>1. 機器へのアクセスを守る</h2>
+
+<h3>パスワードの保存のしかた</h3>
+<table>
+  <thead><tr><th>種類</th><th>設定</th><th>強さ</th></tr></thead>
+  <tbody>
+    <tr><td>type 0</td><td><code>password</code>（平文のまま）</td><td>見ればわかる</td></tr>
+    <tr><td>type 7</td><td><code>service password-encryption</code> で見えにくくしたもの</td><td><strong>簡単に元に戻せる</strong>（肩越しに見られない程度）</td></tr>
+    <tr><td>type 5</td><td>MD5 のハッシュ</td><td>古い</td></tr>
+    <tr><td>type 8・9</td><td>PBKDF2（8）、scrypt（9）のハッシュ</td><td><strong>強い</strong>。新しい IOS XE の <code>secret</code> は type 9</td></tr>
+  </tbody>
+</table>
+<p>特権モードは <code>enable secret</code>、ユーザは <code>username 名前 secret パスワード</code> のように、<strong>secret</strong> の方を使う。</p>
+
+<h3>SSH でログインできるようにする</h3>
+<p>Telnet は通信が<strong>暗号化されず</strong>、パスワードがそのまま流れる。リモートからのログインは SSH にする。SSH を使うには、次の4つが要る。</p>
+<ol>
+  <li>機器の名前（<code>hostname</code>）とドメイン名（<code>ip domain-name</code>）：RSA の鍵の名前に使う</li>
+  <li><strong>RSA の鍵</strong>（<code>crypto key generate rsa modulus 2048</code>）。SSH v2 には 768 ビット以上が要る</li>
+  <li>ログインに使うユーザ（<code>username</code>）か、AAA のサーバ</li>
+  <li>VTY で SSH を許す（<code>transport input ssh</code>）</li>
+</ol>
+<pre data-cli="config" data-title="R1">
+hostname R1
+ip domain-name example.local   ! RSA の鍵の名前は R1.example.local になる
+crypto key generate rsa modulus 2048   ! SSH に必要な鍵を作る
+ip ssh version 2   ! SSH v2 だけにする
+username admin secret Cisco123   ! ログインに使うユーザ
+!
+access-list 10 permit 10.0.99.0 0.0.0.255   ! ログインしてよい送信元（管理用の LAN）
+line vty 0 4
+ login local   ! ローカルのユーザで認証
+ transport input ssh   ! SSH だけを許す
+ access-class 10 in   ! VTY に ACL を付けるのは access-class
+ exec-timeout 10 0   ! 10 分操作がなければ切る
+</pre>
+<div class="callout warning">
+  <p>VTY への ACL は <code>access-class</code> で付ける。インタフェースに付ける <code>ip access-group</code> とは別のコマンド。</p>
+</div>
+<p>確かめるときは <code>show ip ssh</code>（SSH Enabled - version 2.0）、<code>show users</code>（ログイン中のユーザ）。</p>
+
+<h3>AAA：ログインをサーバでまとめて管理する</h3>
+<p>機器ごとにユーザを作ると、人の出入りのたびに全部の機器を直すことになる。<strong>AAA</strong> では、認証のサーバ（TACACS+ や RADIUS）でまとめて管理する。</p>
+<table>
+  <thead><tr><th>A</th><th>意味</th><th>例</th></tr></thead>
+  <tbody>
+    <tr><td><strong>Authentication</strong>（認証）</td><td>誰かを確かめる</td><td>ユーザ名とパスワード</td></tr>
+    <tr><td><strong>Authorization</strong>（認可）</td><td>何をしてよいかを決める</td><td>使ってよいコマンド、権限のレベル</td></tr>
+    <tr><td><strong>Accounting</strong>（記録）</td><td>何をしたかを残す</td><td>ログインの時刻、打ったコマンド</td></tr>
+  </tbody>
+</table>
+
+<figure class="fig">
+  <svg viewBox="0 0 640 140" role="img" aria-label="管理者がルータにログインすると、ルータがTACACS+サーバに問い合わせる">
+    <rect class="pc" x="10" y="44" width="130" height="50" rx="8"/><text class="t" x="75" y="74" text-anchor="middle">管理者</text>
+    <rect class="sw" x="250" y="44" width="140" height="50" rx="18"/><text class="t" x="320" y="74" text-anchor="middle">ルータ</text>
+    <rect class="box" x="500" y="44" width="130" height="50" rx="10"/><text class="t" x="565" y="66" text-anchor="middle">AAA サーバ</text><text class="s" x="565" y="83" text-anchor="middle">TACACS+・RADIUS</text>
+    <path class="ln" d="M140 69 H250 M390 69 H500"/>
+    <text class="s" x="195" y="60" text-anchor="middle">SSH でログイン</text>
+    <text class="s" x="445" y="60" text-anchor="middle">このユーザは OK？</text>
+    <text class="s" x="320" y="124" text-anchor="middle">サーバに届かないときに備えて、ローカルのユーザも残しておく</text>
+  </svg>
+</figure>
+
+<table>
+  <thead><tr><th></th><th>TACACS+</th><th>RADIUS</th></tr></thead>
+  <tbody>
+    <tr><td>作ったところ</td><td>Cisco</td><td><strong>標準</strong></td></tr>
+    <tr><td>通信</td><td><strong>TCP 49</strong></td><td><strong>UDP 1812</strong>（認証）・<strong>1813</strong>（記録）</td></tr>
+    <tr><td>暗号化</td><td><strong>中身すべて</strong></td><td><strong>パスワードだけ</strong></td></tr>
+    <tr><td>認証と認可</td><td><strong>分けて扱える</strong>（コマンドごとの認可ができる）</td><td>まとめて扱う</td></tr>
+    <tr><td>主な使いどころ</td><td><strong>機器の管理者のログイン</strong></td><td><strong>ネットワークへの接続</strong>（802.1X、VPN、無線）</td></tr>
+  </tbody>
+</table>
+
+<pre data-cli="config" data-title="R1">
+aaa new-model   ! AAA を使い始める
+username admin secret Cisco123   ! サーバに届かないとき用のローカルのユーザ
+!
+tacacs server ISE1   ! TACACS+ のサーバを登録
+ address ipv4 10.0.99.100
+ key T@cacsKey
+!
+aaa authentication login default group tacacs+ local   ! まずサーバ、届かなければローカルで認証
+aaa authorization exec default group tacacs+ local   ! ログイン後の権限もサーバで決める
+aaa accounting commands 15 default start-stop group tacacs+   ! 打ったコマンドを記録する
+</pre>
+<div class="callout caution">
+  <p><code>aaa new-model</code> を入れた瞬間から、ログインは AAA の設定に従う。<strong>local を最後に書いておかない</strong>と、サーバに届かないときにコンソールからも入れなくなる。</p>
+</div>
+
+<h3>やってみる：ログインを守る</h3>
+<p>下の黒い画面をクリックして、R1 のコンソールのつもりでコマンドを打つ。「通信を試す」で、各 PC からログインできるかを確かめられる。</p>
+<div class="cli-lab" data-lab="vty"></div>
+
+<!-- ============================================================ -->
+<h2>2. ACL（アクセスリスト）</h2>
+
+<h3>種類</h3>
+<table>
+  <thead><tr><th></th><th>標準 ACL</th><th>拡張 ACL</th></tr></thead>
+  <tbody>
+    <tr><td>番号</td><td>1〜99、1300〜1999</td><td>100〜199、2000〜2699</td></tr>
+    <tr><td>見るもの</td><td><strong>送信元のアドレスだけ</strong></td><td><strong>送信元・宛先・プロトコル・ポート番号</strong></td></tr>
+    <tr><td>置く場所</td><td><strong>宛先の近く</strong></td><td><strong>送信元の近く</strong></td></tr>
+  </tbody>
+</table>
+<p>番号の代わりに名前を付ける<strong>名前付き ACL</strong>（<code>ip access-list standard／extended 名前</code>）もある。行に番号が付くので、あとから行を足したり消したりしやすい。</p>
+
+<h3>ACL の決まり</h3>
+<ul>
+  <li><strong>上から順に</strong>見て、<strong>最初に一致した行</strong>で決まる（それより下は見ない）。細かい条件を上に書く</li>
+  <li>どの行にも一致しなければ<strong>捨てる</strong>（最後に<strong>見えない deny any</strong> がある）。ほかを通すなら、最後に <code>permit any</code>（拡張なら <code>permit ip any any</code>）</li>
+  <li>インタフェースには、<strong>向き（in・out）ごとに1つ</strong>だけ付けられる。in は機器に入ってくるとき、out は出ていくとき</li>
+  <li>付けた ACL が存在しないと、すべて通る</li>
+</ul>
+
+<figure class="fig">
+  <svg viewBox="0 0 640 170" role="img" aria-label="拡張ACLは送信元の近く、標準ACLは宛先の近くに置く">
+    <rect class="pc" x="10" y="50" width="110" height="50" rx="8"/><text class="t" x="65" y="80" text-anchor="middle">送信元</text>
+    <rect class="sw" x="200" y="50" width="100" height="50" rx="18"/><text class="t" x="250" y="80" text-anchor="middle">R1</text>
+    <rect class="box" x="360" y="50" width="100" height="50" rx="18"/><text class="t" x="410" y="80" text-anchor="middle">R2</text>
+    <rect class="pc" x="530" y="50" width="100" height="50" rx="8"/><text class="t" x="580" y="80" text-anchor="middle">宛先</text>
+    <path class="ln" d="M120 75 H200 M300 75 H360 M460 75 H530"/>
+    <rect class="tag" x="140" y="16" width="120" height="24" rx="5"/><text class="s" x="200" y="32" text-anchor="middle">拡張 ACL はここ</text>
+    <rect class="tag" x="420" y="16" width="120" height="24" rx="5"/><text class="s" x="480" y="32" text-anchor="middle">標準 ACL はここ</text>
+    <text class="s" x="200" y="128" text-anchor="middle">宛先まで見られるので、</text>
+    <text class="s" x="200" y="144" text-anchor="middle">早めに捨てて無駄な転送を減らす</text>
+    <text class="s" x="480" y="128" text-anchor="middle">送信元しか見ないので、手前で止めると</text>
+    <text class="s" x="480" y="144" text-anchor="middle">ほかの宛先への通信まで止まる</text>
+  </svg>
+</figure>
+
+<h3>ワイルドカードマスク</h3>
+<table>
+  <thead><tr><th>書き方</th><th>意味</th></tr></thead>
+  <tbody>
+    <tr><td><code>host 10.0.0.100</code>（＝ 10.0.0.100 0.0.0.0）</td><td>その1台</td></tr>
+    <tr><td><code>192.168.1.0 0.0.0.255</code></td><td>192.168.1.0/24（0 のビットだけ比べる）</td></tr>
+    <tr><td><code>10.0.0.0 0.0.255.255</code></td><td>10.0.0.0/16</td></tr>
+    <tr><td><code>any</code>（＝ 0.0.0.0 255.255.255.255）</td><td>すべて</td></tr>
+  </tbody>
+</table>
+
+<h3>設定例</h3>
+<div class="tabs">
+  <div data-tab="標準 ACL">
+<pre data-cli="config" data-title="R1">
+access-list 10 deny host 192.168.1.20   ! PC2 を止める
+access-list 10 permit any   ! ほかは通す
+!
+interface GigabitEthernet0/1
+ ip access-group 10 out   ! 宛先の LAN に出ていくところで
+</pre>
+  </div>
+  <div data-tab="拡張 ACL（名前付き）">
+<pre data-cli="config" data-title="R1">
+ip access-list extended TO-SERVER
+ permit tcp 192.168.1.0 0.0.0.255 host 10.0.0.100 eq www   ! サーバへの Web（TCP 80）
+ permit icmp 192.168.1.0 0.0.0.255 host 10.0.0.100   ! サーバへの ping
+ deny ip any host 10.0.0.100   ! サーバへのほかの通信は止める
+ permit ip any any   ! ほかの宛先は通す
+!
+interface GigabitEthernet0/0
+ ip access-group TO-SERVER in   ! 送信元の LAN から入ってくるところで
+</pre>
+  </div>
+  <div data-tab="行を足す・消す">
+<pre data-cli="config" data-title="R1">
+ip access-list extended TO-SERVER
+ 15 permit tcp 192.168.1.0 0.0.0.255 host 10.0.0.100 eq 443   ! 10 と 20 の間に足す
+ no 30   ! 30 の行を消す
+</pre>
+    <p>名前付き ACL（番号の ACL も <code>ip access-list extended 101</code> で入れる）なら、行の番号で途中に足したり消したりできる。</p>
+  </div>
+</div>
+
+<h3>show で確かめる</h3>
+<pre data-cli="show" data-title="show access-lists">
+R1# show access-lists
+<span data-tip="Extended（拡張）か Standard（標準）、と ACL の名前">Extended IP access list TO-SERVER</span>
+    <span data-tip="行の番号（シーケンス番号）。名前付き ACL で途中に足すときに使う">10</span> permit tcp 192.168.1.0 0.0.0.255 host 10.0.0.100 eq www <span data-tip="この行に一致したパケットの数。増えていなければ、その行に当たっていない">(25 matches)</span>
+    20 permit icmp 192.168.1.0 0.0.0.255 host 10.0.0.100 (10 matches)
+    30 deny ip any host 10.0.0.100 (10 matches)
+    40 permit ip any any (5 matches)
+</pre>
+<ul>
+  <li><code>show ip interface Gi0/0</code>：そのインタフェースに付いている ACL（Inbound・Outgoing access list）</li>
+  <li><code>clear access-list counters</code>：matches を 0 に戻す（試す前に使う）</li>
+</ul>
+
+<h3>思ったとおりに動かないとき</h3>
+<div class="steps">
+  <details class="step">
+    <summary>付けたら全部止まった</summary>
+    <dl>
+      <dt>見る</dt><dd><code>show access-lists</code> の最後の行</dd>
+      <dt>原因</dt><dd><strong>見えない deny any</strong>。許可する行だけ書いて、最後の permit を忘れた</dd>
+      <dt>直し方</dt><dd>最後に <code>permit any</code>（拡張なら <code>permit ip any any</code>）を足す。止めたいものだけ deny を上に書く</dd>
+    </dl>
+  </details>
+  <details class="step">
+    <summary>止めたいのに通ってしまう</summary>
+    <dl>
+      <dt>見る</dt><dd>どの行の matches が増えているか、<code>show ip interface</code> の向き</dd>
+      <dt>原因</dt><dd><strong>上の行に先に一致</strong>している（行の順番）、<strong>向き（in・out）が逆</strong>、ワイルドカードマスクの間違い</dd>
+      <dt>直し方</dt><dd>細かい条件を上に移す、向きを付け直す</dd>
+    </dl>
+  </details>
+  <details class="step">
+    <summary>標準 ACL で、関係ない通信まで止まった</summary>
+    <dl>
+      <dt>見る</dt><dd>ACL を付けた場所</dd>
+      <dt>原因</dt><dd>標準 ACL は送信元しか見ないのに、<strong>送信元の近く</strong>に置いた</dd>
+      <dt>直し方</dt><dd><strong>宛先の近く</strong>に付け直す。宛先も見たいなら拡張 ACL にする</dd>
+    </dl>
+  </details>
+</div>
+
+<h3>やってみる：拡張 ACL</h3>
+<div class="cli-lab" data-lab="acl-ext"></div>
+
+<h3>やってみる：標準 ACL を置く場所</h3>
+<div class="cli-lab" data-lab="acl-std"></div>
+
+<!-- ============================================================ -->
+<h2>3. CoPP（コントロールプレーンを守る）</h2>
+<p>ルータの <strong>CPU</strong> は、ルーティングプロトコル、SSH、SNMP、ping の応答などを処理している（<strong>コントロールプレーン</strong>）。ここに大量のパケットを送りつけられると、CPU が埋まって OSPF の隣接が切れるなど、機器全体が止まる。<strong>CoPP</strong> は、CPU に向かうパケットの量を種類ごとに制限して守る。</p>
+<p>設定は QoS と同じ <strong>MQC</strong>（class-map → policy-map → 付ける場所）。付ける場所は <strong>control-plane</strong>。</p>
+<pre data-cli="config" data-title="R1">
+ip access-list extended COPP-ICMP
+ permit icmp any any   ! CPU に向かう ping
+!
+class-map match-all CM-ICMP   ! 種類を分ける
+ match access-group name COPP-ICMP
+!
+policy-map PM-COPP   ! 種類ごとの扱いを決める
+ class CM-ICMP
+  police 8000 conform-action transmit exceed-action drop   ! 8 kbps を超えた分は捨てる
+!
+control-plane   ! CPU に向かう入口に付ける
+ service-policy input PM-COPP
+</pre>
+<p>確かめるときは <code>show policy-map control-plane</code>（種類ごとに、通した数と捨てた数が出る）。</p>
+
+<!-- ============================================================ -->
+<h2>4. REST API のセキュリティ</h2>
+<p>REST API で機器を操作するときは、<strong>HTTPS</strong>（TLS で暗号化）を使い、次のどれかで誰かを確かめる。</p>
+<table>
+  <thead><tr><th>方式</th><th>しくみ</th><th>注意</th></tr></thead>
+  <tbody>
+    <tr><td><strong>Basic 認証</strong></td><td>ユーザ名とパスワードを Base64 にして毎回送る</td><td>Base64 は<strong>暗号ではない</strong>ので、HTTPS が必須</td></tr>
+    <tr><td><strong>トークン</strong></td><td>最初にログインしてトークンを受け取り、以後はそれを送る</td><td>有効期限がある。Cisco DNA Center などで使う</td></tr>
+    <tr><td>API キー</td><td>発行された決まった文字列を送る</td><td>漏れたら作り直す</td></tr>
+    <tr><td>OAuth</td><td>パスワードを渡さずに、許可だけを別のサービスに与える</td><td>外部のサービスとの連携で使う</td></tr>
+  </tbody>
+</table>
+<p>失敗したときの応答：<strong>401</strong>（認証されていない）、<strong>403</strong>（認証はされたが、その操作は許されていない）。</p>
+
+<!-- ============================================================ -->
+<h2>5. 無線のセキュリティ</h2>
+<table>
+  <thead><tr><th>方式</th><th>しくみ</th><th>使いどころ</th></tr></thead>
+  <tbody>
+    <tr><td><strong>PSK</strong>（WPA2／WPA3-Personal）</td><td>全員が同じ<strong>事前共有鍵</strong>を使う。WPA3 は <strong>SAE</strong> で、鍵を当て推量されにくい</td><td>家庭、小さな事務所</td></tr>
+    <tr><td><strong>802.1X</strong>（WPA2／WPA3-Enterprise）</td><td>ユーザごとに <strong>EAP</strong> で認証し、<strong>RADIUS サーバ</strong>が可否を決める</td><td>会社</td></tr>
+    <tr><td><strong>WebAuth</strong></td><td>つないだあと、Web の画面（ポータル）でログインや同意をさせる</td><td>来客用</td></tr>
+  </tbody>
+</table>
+<p>どの方式でも、最後に <strong>4ウェイハンドシェイク</strong>（EAPOL）で、端末とアクセスポイントがその接続だけで使う鍵（PTK、ブロードキャスト用の GTK）を作る。802.1X のときの役割は、<strong>サプリカント</strong>（端末）、<strong>オーセンティケータ</strong>（AP や WLC）、<strong>認証サーバ</strong>（RADIUS）。</p>
+
+<!-- ============================================================ -->
+<h2>6. セキュリティの設計に出てくるもの</h2>
+<table>
+  <thead><tr><th>もの</th><th>役割</th></tr></thead>
+  <tbody>
+    <tr><td><strong>NGFW</strong>（次世代ファイアウォール）</td><td>ポート番号だけでなく<strong>アプリケーション</strong>を見て制御する。IPS、URL フィルタも持つ</td></tr>
+    <tr><td>エンドポイントのセキュリティ</td><td>PC やサーバの上でマルウェアを見つけて止める（Cisco Secure Endpoint など）</td></tr>
+    <tr><td><strong>802.1X</strong></td><td>有線・無線のポートにつないだ端末を、<strong>認証してから</strong>通す</td></tr>
+    <tr><td><strong>MAB</strong></td><td>802.1X に対応しない機器（プリンタなど）を、<strong>MAC アドレス</strong>で認証する</td></tr>
+    <tr><td><strong>WebAuth</strong></td><td>Web の画面で認証する（来客など）</td></tr>
+    <tr><td><strong>TrustSec</strong></td><td>端末に<strong>グループのタグ（SGT）</strong>を付け、IP アドレスではなく<strong>グループで</strong>通信を制御する</td></tr>
+    <tr><td><strong>MACsec</strong>（802.1AE）</td><td>スイッチ同士・端末とスイッチの間の<strong>L2 のリンクを暗号化</strong>する</td></tr>
+  </tbody>
+</table>
+
+<!-- ============================================================ -->
+<h2>確認問題</h2>
+<p>カードを押すと答えが出る。</p>
+<div class="flashcards">
+  <div class="fc"><div class="fc-q">service password-encryption でできる type 7 は安全か</div><div class="fc-a"><strong>安全ではない</strong>。簡単に元に戻せる（肩越しに見られない程度）。パスワードは <code>secret</code>（type 8・9）で保存する。</div></div>
+  <div class="fc"><div class="fc-q">SSH を使うために、RSA の鍵を作る前に必要な設定は</div><div class="fc-a"><strong>ドメイン名</strong>（<code>ip domain-name</code>）とホスト名。鍵の名前に使う。</div></div>
+  <div class="fc"><div class="fc-q">VTY に ACL を付けるコマンドは</div><div class="fc-a"><code>access-class 10 in</code>（line vty の中）。インタフェースの <code>ip access-group</code> ではない。</div></div>
+  <div class="fc"><div class="fc-q">TACACS+ と RADIUS の、通信と暗号化の違いは</div><div class="fc-a">TACACS+ は <strong>TCP 49</strong> で<strong>中身すべて</strong>を暗号化。RADIUS は <strong>UDP 1812・1813</strong> で<strong>パスワードだけ</strong>。</div></div>
+  <div class="fc"><div class="fc-q">機器の管理者のログインに向くのは TACACS+ と RADIUS のどちらか。なぜか</div><div class="fc-a"><strong>TACACS+</strong>。認証と認可を分けて扱え、<strong>コマンドごとの認可</strong>や記録ができる。</div></div>
+  <div class="fc"><div class="fc-q">aaa authentication login default group tacacs+ local の local は何のためか</div><div class="fc-a">TACACS+ のサーバに<strong>届かないとき</strong>に、ローカルのユーザで認証するため。ないとログインできなくなる。</div></div>
+  <div class="fc"><div class="fc-q">ACL で、どの行にも一致しなかったパケットはどうなるか</div><div class="fc-a"><strong>捨てられる</strong>（最後に見えない deny any がある）。</div></div>
+  <div class="fc"><div class="fc-q">標準 ACL と拡張 ACL は、それぞれどこに置くか</div><div class="fc-a">標準 ACL は<strong>宛先の近く</strong>（送信元しか見ないため）、拡張 ACL は<strong>送信元の近く</strong>（早めに捨てる）。</div></div>
+  <div class="fc"><div class="fc-q">ワイルドカードマスクで 192.168.1.0/24 を表すと</div><div class="fc-a"><code>192.168.1.0 0.0.0.255</code>。</div></div>
+  <div class="fc"><div class="fc-q">1つのインタフェースに、in の ACL をいくつ付けられるか</div><div class="fc-a"><strong>1つ</strong>（向きごとに1つ）。</div></div>
+  <div class="fc"><div class="fc-q">CoPP は何を守るか。設定を付ける場所は</div><div class="fc-a">機器の <strong>CPU（コントロールプレーン）</strong>。<code>control-plane</code> の中で <code>service-policy input</code> を付ける。</div></div>
+  <div class="fc"><div class="fc-q">REST API の Basic 認証に HTTPS が必須なのはなぜか</div><div class="fc-a">ユーザ名とパスワードを <strong>Base64</strong> にするだけで、暗号化していないから。</div></div>
+  <div class="fc"><div class="fc-q">802.1X に対応しないプリンタをネットワークにつなぐときの認証は</div><div class="fc-a"><strong>MAB</strong>（MAC アドレスで認証）。</div></div>
+  <div class="fc"><div class="fc-q">TrustSec は何で通信を制御するか</div><div class="fc-a">端末に付けた<strong>グループのタグ（SGT）</strong>で。IP アドレスに頼らずに制御できる。</div></div>
+</div>
