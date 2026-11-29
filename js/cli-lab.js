@@ -2217,17 +2217,23 @@
       hint:
         "<p>VLAN は <code>vlan 99</code> で作り、続けて <code>name NATIVE</code>。<br>インタフェースは <code>interface g1/0/24</code> で選ぶ。<br><code>switchport nonegotiate</code> は、<strong>先に mode を trunk にしてから</strong>でないと受け付けられない（dynamic のままだと DTP を止められない）。</p>",
       answer: [
-        "enable   ! 特権 EXEC モードへ",
-        "configure terminal   ! 設定モードへ",
-        "vlan 99   ! VLAN 99 を作る",
-        " name NATIVE   ! 名前を付ける",
-        "interface Gi1/0/24   ! ポートを選ぶ（省略形でよい）",
-        " switchport mode trunk   ! トランクに固定",
-        " switchport trunk native vlan 99   ! 相手と同じネイティブ VLAN に",
-        " switchport trunk allowed vlan 10,20,99   ! 運ぶ VLAN を決める",
-        " switchport nonegotiate   ! DTP を止める",
-        " end   ! 特権 EXEC モードに戻る",
-        "show interfaces trunk   ! trunking になったか確かめる",
+        { dev: "SW1", note: "トランクを設定する", lines: [
+          "enable   ! 特権 EXEC モードへ",
+          "configure terminal   ! 設定モードへ",
+          "vlan 99   ! VLAN 99 を作る",
+          " name NATIVE   ! 名前を付ける",
+          "interface Gi1/0/24   ! ポートを選ぶ（省略形でよい）",
+          " switchport mode trunk   ! トランクに固定",
+          " switchport trunk native vlan 99   ! 相手と同じネイティブ VLAN に",
+          " switchport trunk allowed vlan 10,20,99   ! 運ぶ VLAN を決める",
+          " switchport nonegotiate   ! DTP を止める",
+          " end   ! 特権 EXEC モードに戻る",
+          "show interfaces trunk   ! trunking になったか確かめる",
+        ] },
+        { dev: "SW2", note: "タブで SW2 に切り替えて、相手側でも確かめる", lines: [
+          "enable",
+          "show interfaces trunk   ! SW2 側も Native vlan 99 で trunking",
+        ] },
       ],
     },
 
@@ -2267,15 +2273,21 @@
       hint:
         "<p>2本まとめて選ぶには <code>interface range g1/0/1 - 2</code>。<br>相手が <strong>passive</strong> なので、こちらが <strong>passive だと束ならない</strong>（どちらも誘わない）。<br>束ねたあとの設定は <code>interface port-channel 1</code> に入れると、メンバーにも反映される。</p>",
       answer: [
-        "enable",
-        "configure terminal",
-        "interface range Gi1/0/1 - 2   ! 2本まとめて選ぶ（省略形でよい）",
-        " channel-group 1 mode active   ! 相手が passive なので、こちらは active",
-        "interface Port-channel1   ! 以後の設定は Port-channel 側へ",
-        " switchport mode trunk   ! トランクに固定",
-        " switchport trunk allowed vlan 10,20   ! 運ぶ VLAN を決める",
-        " end",
-        "show etherchannel summary   ! Po1(SU) と (P) を確かめる",
+        { dev: "SW1", note: "束ねてトランクにする", lines: [
+          "enable",
+          "configure terminal",
+          "interface range Gi1/0/1 - 2   ! 2本まとめて選ぶ（省略形でよい）",
+          " channel-group 1 mode active   ! 相手が passive なので、こちらは active",
+          "interface Port-channel1   ! 以後の設定は Port-channel 側へ",
+          " switchport mode trunk   ! トランクに固定",
+          " switchport trunk allowed vlan 10,20   ! 運ぶ VLAN を決める",
+          " end",
+          "show etherchannel summary   ! Po1(SU) と (P) を確かめる",
+        ] },
+        { dev: "SW2", note: "タブで SW2 に切り替えて、相手側でも確かめる", lines: [
+          "enable",
+          "show etherchannel summary   ! SW2 側も Po1(SU)、メンバーは (P)",
+        ] },
       ],
     },
 
@@ -2310,13 +2322,20 @@
       hint:
         "<p><code>spanning-tree vlan 10 root primary</code> と <code>spanning-tree vlan 20 root secondary</code> を使う。<br>設定したあとに <code>show running-config</code> を見ると、<strong>root primary が priority の数字に置き換わって</strong>保存されているのが分かる。<br><code>show spanning-tree vlan 20</code> では、Gi1/0/24 の役割が変わっているかも見てみよう。</p>",
       answer: [
-        "enable",
-        "configure terminal",
-        "spanning-tree mode rapid-pvst   ! Rapid PVST+ に",
-        "spanning-tree vlan 10 root primary   ! 優先度 24576 になり、ルートになる",
-        "spanning-tree vlan 20 root secondary   ! 優先度 28672（予備のルート）",
-        "end",
-        "show spanning-tree vlan 10   ! This bridge is the root を確かめる",
+        { dev: "SW1", note: "STP のモードと優先度", lines: [
+          "enable",
+          "configure terminal",
+          "spanning-tree mode rapid-pvst   ! Rapid PVST+ に",
+          "spanning-tree vlan 10 root primary   ! 優先度 24576 になり、ルートになる",
+          "spanning-tree vlan 20 root secondary   ! 優先度 28672（予備のルート）",
+          "end",
+          "show spanning-tree vlan 10   ! This bridge is the root を確かめる",
+        ] },
+        { dev: "SW2", note: "タブで SW2 に切り替えて確かめる", lines: [
+          "enable",
+          "show spanning-tree vlan 20   ! VLAN 20 のルートは SW2 のまま（This bridge is the root）",
+          "show spanning-tree vlan 10   ! VLAN 10 のルートは SW1（Gi1/0/23 が Root）",
+        ] },
       ],
     },
 
@@ -2352,14 +2371,16 @@
       hint:
         "<p>ルートポートは「ルートまでのコストの合計」がいちばん小さいポート。いまは Gi1/0/23 が 4、Gi1/0/24 が 4＋4＝8。<br>Gi1/0/23 で <code>spanning-tree vlan 10 cost 20</code> のように VLAN を指定すると、その VLAN だけコストが変わる（<code>spanning-tree cost</code> だと全部の VLAN が変わる）。<br><code>port-priority</code> を変えても、自分のルートポートは変わらない（隣のスイッチの選び方に効く）。</p>",
       answer: [
-        "enable",
-        "show spanning-tree vlan 10   ! Root の Cost 4、Port 23",
-        "configure terminal",
-        "interface Gi1/0/23",
-        " spanning-tree vlan 10 cost 20   ! VLAN 10 だけコストを 20 に（4＋4＝8 より大きく）",
-        " end",
-        "show spanning-tree vlan 10   ! Cost 8、Port 24。Gi1/0/23 は Altn",
-        "show spanning-tree vlan 20   ! VLAN 20 は Gi1/0/23 のまま",
+        { dev: "SW1", lines: [
+          "enable",
+          "show spanning-tree vlan 10   ! Root の Cost 4、Port 23",
+          "configure terminal",
+          "interface Gi1/0/23",
+          " spanning-tree vlan 10 cost 20   ! VLAN 10 だけコストを 20 に（4＋4＝8 より大きく）",
+          " end",
+          "show spanning-tree vlan 10   ! Cost 8、Port 24。Gi1/0/23 は Altn",
+          "show spanning-tree vlan 20   ! VLAN 20 は Gi1/0/23 のまま",
+        ] },
       ],
     },
 
@@ -2392,16 +2413,18 @@
       hint:
         "<p>まとめて設定するなら <code>interface range g1/0/1 - 2</code>。<br><code>switchport mode access</code>・<code>switchport access vlan 10</code>・<code>spanning-tree portfast</code>・<code>spanning-tree bpduguard enable</code> を入れる。<br>グローバルで <code>spanning-tree portfast default</code> と <code>spanning-tree portfast bpduguard default</code> を使ってもよい（アクセスポートすべてに効く）。<br>err-disabled から戻すには、原因（スイッチ）を外してから <code>shutdown</code> → <code>no shutdown</code>。</p>",
       answer: [
-        "enable",
-        "configure terminal",
-        "interface range Gi1/0/1 - 2   ! PC 用のポートをまとめて選ぶ",
-        " switchport mode access   ! アクセスポートに固定",
-        " switchport access vlan 10",
-        " spanning-tree portfast   ! すぐ転送を始める",
-        " spanning-tree bpduguard enable   ! BPDU を受けたら err-disabled にする",
-        " end",
-        "show interfaces status   ! Gi1/0/2 が err-disabled",
-        "show interfaces status err-disabled   ! 原因が bpduguard",
+        { dev: "SW1", lines: [
+          "enable",
+          "configure terminal",
+          "interface range Gi1/0/1 - 2   ! PC 用のポートをまとめて選ぶ",
+          " switchport mode access   ! アクセスポートに固定",
+          " switchport access vlan 10",
+          " spanning-tree portfast   ! すぐ転送を始める",
+          " spanning-tree bpduguard enable   ! BPDU を受けたら err-disabled にする",
+          " end",
+          "show interfaces status   ! Gi1/0/2 が err-disabled",
+          "show interfaces status err-disabled   ! 原因が bpduguard",
+        ] },
       ],
     },
 
@@ -2503,17 +2526,24 @@
       hint:
         "<p>プロセスは <code>router ospf 1</code> で作る。<br>インタフェースをエリアに入れるには、<code>network 10.0.12.0 0.0.0.3 area 0</code> のように<strong>ワイルドカードマスク</strong>で書くか、インタフェースで <code>ip ospf 1 area 0</code> と書く。<br>R2 とつながる Gi0/0 を passive にすると、隣接ができなくなる。</p>",
       answer: [
-        "enable",
-        "configure terminal",
-        "router ospf 1   ! プロセス 1 を作る（番号はこのルータの中だけの意味）",
-        " router-id 1.1.1.1   ! ルータ ID を決める",
-        " network 10.0.12.0 0.0.0.3 area 0   ! Gi0/0 をエリア 0 へ",
-        " network 192.168.1.0 0.0.0.255 area 0   ! Gi0/1 をエリア 0 へ",
-        " network 1.1.1.1 0.0.0.0 area 0   ! Lo0 をエリア 0 へ",
-        " passive-interface Gi0/1   ! LAN には hello を送らない",
-        " end",
-        "show ip ospf neighbor   ! 2.2.2.2 が FULL になったか",
-        "show ip route ospf   ! O の経路が載ったか",
+        { dev: "R1", note: "OSPF を設定する", lines: [
+          "enable",
+          "configure terminal",
+          "router ospf 1   ! プロセス 1 を作る（番号はこのルータの中だけの意味）",
+          " router-id 1.1.1.1   ! ルータ ID を決める",
+          " network 10.0.12.0 0.0.0.3 area 0   ! Gi0/0 をエリア 0 へ",
+          " network 192.168.1.0 0.0.0.255 area 0   ! Gi0/1 をエリア 0 へ",
+          " network 1.1.1.1 0.0.0.0 area 0   ! Lo0 をエリア 0 へ",
+          " passive-interface Gi0/1   ! LAN には hello を送らない",
+          " end",
+          "show ip ospf neighbor   ! 2.2.2.2 が FULL になったか",
+          "show ip route ospf   ! O の経路が載ったか",
+        ] },
+        { dev: "R2", note: "タブで R2 に切り替えて、相手側でも確かめる", lines: [
+          "enable",
+          "show ip ospf neighbor   ! 1.1.1.1 が FULL/BDR",
+          "show ip route ospf   ! R1 の LAN（192.168.1.0/24）と 1.1.1.1 が載った",
+        ] },
       ],
     },
 
@@ -2553,14 +2583,16 @@
       hint:
         "<p>経路の数字 <code>[110/3]</code> の 3 がメトリック（コストの合計）。<br>インタフェースで <code>ip ospf cost 100</code> のようにコストを直接決められる。<br>コストは<strong>出ていく側のインタフェース</strong>の値が足されるので、R1 の Gi0/1 で変える。<br><code>shutdown</code> や <code>passive-interface</code> で R3 を切るのは、予備にならないので不正解。</p>",
       answer: [
-        "enable",
-        "show ip route ospf   ! 10.4.4.0/24 が via 2本（[110/3]）",
-        "configure terminal",
-        "interface Gi0/1",
-        " ip ospf cost 100   ! R3 側のコストを上げる",
-        " end",
-        "show ip route ospf   ! via 10.0.12.2 の1本になった",
-        "show ip ospf interface brief   ! Gi0/1 の Cost が 100",
+        { dev: "R1", lines: [
+          "enable",
+          "show ip route ospf   ! 10.4.4.0/24 が via 2本（[110/3]）",
+          "configure terminal",
+          "interface Gi0/1",
+          " ip ospf cost 100   ! R3 側のコストを上げる",
+          " end",
+          "show ip route ospf   ! via 10.0.12.2 の1本になった",
+          "show ip ospf interface brief   ! Gi0/1 の Cost が 100",
+        ] },
       ],
     },
 
@@ -2604,16 +2636,22 @@
       hint:
         "<p><code>show ip ospf interface Gi0/0</code> で、<strong>エリア</strong>と <strong>Hello・Dead の秒数</strong>を R3 と比べる。<br>コマンドを打つと出てくる <code>%OSPF-4-ERRRCV</code> のログも手がかりになる。<br>network を直すときは、<code>no network …</code> で古い行を消してから入れ直す。<code>no ip ospf hello-interval</code> で hello を既定に戻すと、dead も 40 秒に戻る。</p>",
       answer: [
-        "enable",
-        "show ip ospf interface Gi0/0   ! Area 1、Hello 5・Dead 20 になっている",
-        "configure terminal",
-        "router ospf 1",
-        " no network 10.0.13.0 0.0.0.3 area 1   ! 間違ったエリアの行を消す",
-        " network 10.0.13.0 0.0.0.3 area 0   ! エリア 0 で入れ直す",
-        "interface Gi0/0",
-        " no ip ospf hello-interval   ! hello を 10 秒に戻す（dead も 40 秒に戻る）",
-        " end",
-        "show ip ospf neighbor   ! 3.3.3.3 が FULL になったか",
+        { dev: "R1", note: "原因を見つけて直す", lines: [
+          "enable",
+          "show ip ospf interface Gi0/0   ! Area 1、Hello 5・Dead 20 になっている",
+          "configure terminal",
+          "router ospf 1",
+          " no network 10.0.13.0 0.0.0.3 area 1   ! 間違ったエリアの行を消す",
+          " network 10.0.13.0 0.0.0.3 area 0   ! エリア 0 で入れ直す",
+          "interface Gi0/0",
+          " no ip ospf hello-interval   ! hello を 10 秒に戻す（dead も 40 秒に戻る）",
+          " end",
+          "show ip ospf neighbor   ! 3.3.3.3 が FULL になったか",
+        ] },
+        { dev: "R3", note: "タブで R3 に切り替えて、相手側でも確かめる", lines: [
+          "enable",
+          "show ip ospf neighbor   ! 1.1.1.1 が FULL/BDR",
+        ] },
       ],
     },
 
@@ -2646,15 +2684,17 @@
       hint:
         "<p>ネイバーは <code>neighbor 203.0.113.2 remote-as 65002</code>（相手のアドレスと<strong>相手の</strong> AS 番号）。<br>広告は <code>network 172.16.10.0 mask 255.255.255.0</code>。<strong>mask を省くと 172.16.0.0/16（クラス B の長さ）</strong>として扱われ、ルーティングテーブルに同じ経路がないので広告されない。</p>",
       answer: [
-        "enable",
-        "configure terminal",
-        "router bgp 65001   ! 自分の AS 番号",
-        " neighbor 203.0.113.2 remote-as 65002   ! 相手のアドレスと AS 番号",
-        " network 172.16.10.0 mask 255.255.255.0   ! ルーティングテーブルと同じ長さで書く",
-        " end",
-        "show ip bgp summary   ! State/PfxRcd に受け取った経路の数が出れば接続できている",
-        "show ip bgp   ! 自分の経路（Next Hop 0.0.0.0）と ISP の経路",
-        "show ip route bgp   ! B* 0.0.0.0/0 が載ったか",
+        { dev: "R1", lines: [
+          "enable",
+          "configure terminal",
+          "router bgp 65001   ! 自分の AS 番号",
+          " neighbor 203.0.113.2 remote-as 65002   ! 相手のアドレスと AS 番号",
+          " network 172.16.10.0 mask 255.255.255.0   ! ルーティングテーブルと同じ長さで書く",
+          " end",
+          "show ip bgp summary   ! State/PfxRcd に受け取った経路の数が出れば接続できている",
+          "show ip bgp   ! 自分の経路（Next Hop 0.0.0.0）と ISP の経路",
+          "show ip route bgp   ! B* 0.0.0.0/0 が載ったか",
+        ] },
       ],
     },
 
@@ -2700,14 +2740,20 @@
       hint:
         "<p>HSRP はインタフェースで <code>standby 1 ip 192.168.1.1</code>。<br>優先度は <code>standby 1 priority 110</code>。<br>優先度を上げただけでは Active は代わらない。<strong>preempt</strong>（<code>standby 1 preempt</code>）がないと、いまの Active から役割を奪わない。</p>",
       answer: [
-        "enable",
-        "configure terminal",
-        "interface Gi0/1",
-        " standby 1 ip 192.168.1.1   ! グループ 1 の仮想 IP（R2 と同じ）",
-        " standby 1 priority 110   ! R2（100）より大きくする",
-        " standby 1 preempt   ! 優先度が高ければ Active を奪う",
-        " end",
-        "show standby brief   ! State が Active、Standby が 192.168.1.3",
+        { dev: "R1", note: "HSRP を設定する", lines: [
+          "enable",
+          "configure terminal",
+          "interface Gi0/1",
+          " standby 1 ip 192.168.1.1   ! グループ 1 の仮想 IP（R2 と同じ）",
+          " standby 1 priority 110   ! R2（100）より大きくする",
+          " standby 1 preempt   ! 優先度が高ければ Active を奪う",
+          " end",
+          "show standby brief   ! State が Active、Standby が 192.168.1.3",
+        ] },
+        { dev: "R2", note: "タブで R2 に切り替えて、相手側でも確かめる", lines: [
+          "enable",
+          "show standby brief   ! R2 は Standby に回り、Active は 192.168.1.2（R1）",
+        ] },
       ],
     },
 
@@ -2741,18 +2787,20 @@
       hint:
         "<p>内側・外側は、インタフェースで <code>ip nat inside</code>／<code>ip nat outside</code>。<br>PAT は、変換する相手をアクセスリストで選び（<code>access-list 1 permit 192.168.1.0 0.0.0.255</code>）、<code>ip nat inside source list 1 interface Gi0/1 overload</code>。<br>静的 NAT は <code>ip nat inside source static 192.168.1.20 203.0.113.2</code>。</p>",
       answer: [
-        "enable",
-        "configure terminal",
-        "interface Gi0/0",
-        " ip nat inside   ! LAN 側が内側",
-        "interface Gi0/1",
-        " ip nat outside   ! ISP 側が外側",
-        " exit",
-        "access-list 1 permit 192.168.1.0 0.0.0.255   ! 変換する相手（社内の LAN）",
-        "ip nat inside source list 1 interface Gi0/1 overload   ! Gi0/1 のアドレスを共有（PAT）",
-        "ip nat inside source static 192.168.1.20 203.0.113.2   ! サーバは 1 対 1 で固定",
-        "end",
-        "show ip nat translations   ! Inside local と Inside global の対応",
+        { dev: "R1", lines: [
+          "enable",
+          "configure terminal",
+          "interface Gi0/0",
+          " ip nat inside   ! LAN 側が内側",
+          "interface Gi0/1",
+          " ip nat outside   ! ISP 側が外側",
+          " exit",
+          "access-list 1 permit 192.168.1.0 0.0.0.255   ! 変換する相手（社内の LAN）",
+          "ip nat inside source list 1 interface Gi0/1 overload   ! Gi0/1 のアドレスを共有（PAT）",
+          "ip nat inside source static 192.168.1.20 203.0.113.2   ! サーバは 1 対 1 で固定",
+          "end",
+          "show ip nat translations   ! Inside local と Inside global の対応",
+        ] },
       ],
     },
 
@@ -2779,13 +2827,15 @@
       hint:
         "<p><code>ntp server 10.0.0.123</code> のように1台ずつ書く。<br>stratum は「基準の時計から何段目か」。小さい方が基準に選ばれ、R1 はその1段下になる。<br>本物の機器では、同期するまで数分かかる。</p>",
       answer: [
-        "enable",
-        "configure terminal",
-        "ntp server 10.0.0.123   ! stratum 1 のサーバ",
-        "ntp server 10.0.0.124   ! 予備のサーバ",
-        "end",
-        "show ntp associations   ! * が付いたのが基準（sys.peer）",
-        "show ntp status   ! synchronized、stratum 2",
+        { dev: "R1", lines: [
+          "enable",
+          "configure terminal",
+          "ntp server 10.0.0.123   ! stratum 1 のサーバ",
+          "ntp server 10.0.0.124   ! 予備のサーバ",
+          "end",
+          "show ntp associations   ! * が付いたのが基準（sys.peer）",
+          "show ntp status   ! synchronized、stratum 2",
+        ] },
       ],
     },
 
@@ -2826,17 +2876,19 @@
       hint:
         "<p>名前付きの拡張 ACL は <code>ip access-list extended 名前</code> で作り、1行ずつ <code>permit tcp 送信元 宛先 eq www</code> のように書く。<br>ACL は<strong>上から順に</strong>見て、最初に一致した行で決まる。<strong>最後には見えない deny any</strong> があるので、ほかを通すなら最後に <code>permit ip any any</code> が要る。<br>インタフェースには <code>ip access-group 名前 in</code> で付ける。「通信を試す」で途中の結果を見られる。</p>",
       answer: [
-        "enable",
-        "configure terminal",
-        "ip access-list extended TO-SERVER   ! 名前付きの拡張 ACL",
-        " permit tcp 192.168.1.0 0.0.0.255 host 10.0.0.100 eq www   ! サーバへの Web を許可",
-        " permit icmp 192.168.1.0 0.0.0.255 host 10.0.0.100   ! サーバへの ping を許可",
-        " deny ip any host 10.0.0.100   ! サーバへのほかの通信は止める",
-        " permit ip any any   ! ほかの宛先は通す（これがないと全部止まる）",
-        "interface Gi0/0",
-        " ip access-group TO-SERVER in   ! 送信元（PC）に近いところで、入ってくるときに",
-        " end",
-        "show access-lists   ! 行ごとの matches",
+        { dev: "R1", lines: [
+          "enable",
+          "configure terminal",
+          "ip access-list extended TO-SERVER   ! 名前付きの拡張 ACL",
+          " permit tcp 192.168.1.0 0.0.0.255 host 10.0.0.100 eq www   ! サーバへの Web を許可",
+          " permit icmp 192.168.1.0 0.0.0.255 host 10.0.0.100   ! サーバへの ping を許可",
+          " deny ip any host 10.0.0.100   ! サーバへのほかの通信は止める",
+          " permit ip any any   ! ほかの宛先は通す（これがないと全部止まる）",
+          "interface Gi0/0",
+          " ip access-group TO-SERVER in   ! 送信元（PC）に近いところで、入ってくるときに",
+          " end",
+          "show access-lists   ! 行ごとの matches",
+        ] },
       ],
     },
 
@@ -2873,14 +2925,16 @@
       hint:
         "<p>標準 ACL は<strong>送信元のアドレスしか見ない</strong>。PC2 の近く（Gi0/0 の in）で止めると、PC2 の<strong>すべての通信</strong>（インターネットも）が止まってしまう。<br>だから標準 ACL は<strong>宛先の近く</strong>に置く。サーバの LAN へ出ていくところ（Gi0/1 の out）で止めれば、ほかの宛先には影響しない。</p>",
       answer: [
-        "enable",
-        "configure terminal",
-        "access-list 10 deny host 192.168.1.20   ! PC2 を止める",
-        "access-list 10 permit any   ! ほかは通す（最後の見えない deny に注意）",
-        "interface Gi0/1",
-        " ip access-group 10 out   ! 宛先（サーバの LAN）に近いところで、出ていくときに",
-        " end",
-        "show ip interface Gi0/1   ! Outgoing access list is 10",
+        { dev: "R1", lines: [
+          "enable",
+          "configure terminal",
+          "access-list 10 deny host 192.168.1.20   ! PC2 を止める",
+          "access-list 10 permit any   ! ほかは通す（最後の見えない deny に注意）",
+          "interface Gi0/1",
+          " ip access-group 10 out   ! 宛先（サーバの LAN）に近いところで、出ていくときに",
+          " end",
+          "show ip interface Gi0/1   ! Outgoing access list is 10",
+        ] },
       ],
     },
 
@@ -2916,19 +2970,21 @@
       hint:
         "<p>SSH には <strong>ドメイン名</strong>（<code>ip domain-name</code>）と <strong>RSA の鍵</strong>（<code>crypto key generate rsa modulus 2048</code>）が要る。<br>VTY の設定は <code>line vty 0 4</code> の中で、<code>login local</code>・<code>transport input ssh</code>。<br>入ってよい送信元は標準 ACL で決め、VTY には <code>access-class 10 in</code> で付ける（インタフェースの <code>ip access-group</code> ではない）。</p>",
       answer: [
-        "enable",
-        "configure terminal",
-        "ip domain-name example.local   ! RSA の鍵の名前に使う",
-        "crypto key generate rsa modulus 2048   ! SSH に必要な鍵を作る",
-        "ip ssh version 2   ! SSH v2 だけにする",
-        "username admin secret Cisco123   ! ログインに使うユーザ",
-        "access-list 10 permit 10.0.99.0 0.0.0.255   ! 管理用の LAN",
-        "line vty 0 4",
-        " login local   ! ローカルのユーザで認証",
-        " transport input ssh   ! SSH だけ（Telnet は止める）",
-        " access-class 10 in   ! 管理用の LAN からだけ",
-        " end",
-        "show ip ssh   ! SSH Enabled - version 2.0",
+        { dev: "R1", lines: [
+          "enable",
+          "configure terminal",
+          "ip domain-name example.local   ! RSA の鍵の名前に使う",
+          "crypto key generate rsa modulus 2048   ! SSH に必要な鍵を作る",
+          "ip ssh version 2   ! SSH v2 だけにする",
+          "username admin secret Cisco123   ! ログインに使うユーザ",
+          "access-list 10 permit 10.0.99.0 0.0.0.255   ! 管理用の LAN",
+          "line vty 0 4",
+          " login local   ! ローカルのユーザで認証",
+          " transport input ssh   ! SSH だけ（Telnet は止める）",
+          " access-class 10 in   ! 管理用の LAN からだけ",
+          " end",
+          "show ip ssh   ! SSH Enabled - version 2.0",
+        ] },
       ],
     },
 
@@ -2998,7 +3054,7 @@
     answer.hidden = true;
     // 模範解答: 文字の配列ならそのまま1つ、{ dev, note, lines } の配列なら機器ごと・手順ごとに分けて出す
     const blocks = typeof lab.answer[0] === "string" ? [{ title: "模範解答", lines: lab.answer }]
-      : lab.answer.map((b, i) => ({ title: "模範解答 " + "①②③④⑤⑥"[i] + " " + b.dev + (b.note ? "（" + b.note + "）" : ""), lines: b.lines }));
+      : lab.answer.map((b, i) => ({ title: "模範解答 " + (lab.answer.length > 1 ? "①②③④⑤⑥"[i] + " " : "") + b.dev + (b.note ? "（" + b.note + "）" : ""), lines: b.lines }));
     blocks.forEach((b) => {
       const pre = el("pre");
       pre.dataset.cli = "config";
