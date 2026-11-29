@@ -1,0 +1,256 @@
+<h1>仮想化（VRF・GRE・IPsec・VXLAN など）</h1>
+
+<div class="chips">
+  <span class="chip">ハイパーバイザ・コンテナ</span>
+  <span class="chip">VRF</span>
+  <span class="chip">GRE・IPsec</span>
+  <span class="chip">LISP</span>
+  <span class="chip">VXLAN</span>
+</div>
+
+<p>ENCOR の仮想化分野（配点 10%）で問われるのは次の3つ。<strong>VRF と GRE・IPsec</strong> は設定と確認まで、ほかは<strong>しくみを説明できる</strong>ところまでを目指す。</p>
+
+<table>
+  <thead><tr><th>テーマ</th><th>出題のポイント</th></tr></thead>
+  <tbody>
+    <tr><td>機器の仮想化</td><td>ハイパーバイザ（タイプ 1・2）、仮想マシン、コンテナ、仮想スイッチ</td></tr>
+    <tr><td><strong>データパスの仮想化</strong></td><td><strong>VRF</strong>、<strong>GRE</strong>・<strong>IPsec</strong> のトンネルの設定と確認</td></tr>
+    <tr><td>ネットワークの仮想化</td><td><strong>LISP</strong>、<strong>VXLAN</strong> のしくみ</td></tr>
+  </tbody>
+</table>
+
+<!-- ============================================================ -->
+<h2>1. 機器の仮想化</h2>
+
+<table>
+  <thead><tr><th></th><th>タイプ 1（ベアメタル）</th><th>タイプ 2（ホスト型）</th></tr></thead>
+  <tbody>
+    <tr><td>動くところ</td><td><strong>ハードウェアの上で直接</strong>動く</td><td>Windows・macOS などの <strong>OS の上で</strong>アプリとして動く</td></tr>
+    <tr><td>例</td><td>VMware ESXi、Microsoft Hyper-V、KVM</td><td>VMware Workstation、VirtualBox</td></tr>
+    <tr><td>使いどころ</td><td>データセンターのサーバ（速い）</td><td>手元の PC で試す</td></tr>
+  </tbody>
+</table>
+
+<table>
+  <thead><tr><th></th><th>仮想マシン（VM）</th><th>コンテナ</th></tr></thead>
+  <tbody>
+    <tr><td>OS</td><td>VM ごとに<strong>ゲスト OS を丸ごと</strong>持つ</td><td>ホストの OS の<strong>カーネルを共有</strong>し、アプリと必要なものだけを持つ</td></tr>
+    <tr><td>大きさ・起動</td><td>大きい（GB）、起動に時間がかかる</td><td>小さい（MB）、すぐ起動する</td></tr>
+    <tr><td>分け方</td><td>しっかり分かれる</td><td>分け方は VM より弱い</td></tr>
+    <tr><td>例</td><td>ESXi の上の VM</td><td>Docker、Kubernetes</td></tr>
+  </tbody>
+</table>
+<p>同じサーバの中の VM どうしは、<strong>仮想スイッチ</strong>（vSwitch）でつながる。仮想スイッチは、物理の NIC を通して外のスイッチにつながり、VLAN のタグも扱える。ルータやファイアウォールを VM として動かすことを <strong>NFV</strong>（ネットワーク機能の仮想化）という。</p>
+
+<!-- ============================================================ -->
+<h2>2. VRF</h2>
+
+<h3>何のための技術か</h3>
+<p>1台のルータの中に、<strong>別々のルーティングテーブル</strong>を作る。VRF が違えば、<strong>同じ IP アドレスを使ってもぶつからない</strong>し、互いに通信もできない。顧客ごと、部署ごとにネットワークを分けたいときに使う。MPLS を使わず VRF だけで分ける形を <strong>VRF-Lite</strong> という。</p>
+
+<figure class="fig">
+  <svg viewBox="0 0 640 160" role="img" aria-label="R1の中にVRF CUST-AとCUST-B。どちらも192.168.1.0/24">
+    <path class="ln" d="M170 70 H235 M405 70 H470"/>
+    <rect class="pc" x="10" y="42" width="160" height="56" rx="8"/><text class="t" x="90" y="66" text-anchor="middle">顧客 A</text><text class="s" x="90" y="84" text-anchor="middle">192.168.1.0/24</text>
+    <rect class="sw" x="235" y="24" width="170" height="92" rx="16"/><text class="t" x="320" y="44" text-anchor="middle">R1</text>
+    <rect class="tag" x="245" y="54" width="72" height="50" rx="5"/><text class="s" x="281" y="74" text-anchor="middle">CUST-A</text><text class="s" x="281" y="92" text-anchor="middle">のテーブル</text>
+    <rect class="tag" x="323" y="54" width="72" height="50" rx="5"/><text class="s" x="359" y="74" text-anchor="middle">CUST-B</text><text class="s" x="359" y="92" text-anchor="middle">のテーブル</text>
+    <rect class="pc" x="470" y="42" width="160" height="56" rx="8"/><text class="t" x="550" y="66" text-anchor="middle">顧客 B</text><text class="s" x="550" y="84" text-anchor="middle">192.168.1.0/24</text>
+    <text class="s" x="320" y="142" text-anchor="middle">同じアドレスでも、VRF が違えば別のテーブルなのでぶつからない</text>
+  </svg>
+</figure>
+
+<h3>設定例</h3>
+<div class="tabs">
+  <div data-tab="vrf definition（IOS XE）">
+<pre data-cli="config" data-title="R1">
+vrf definition CUST-A   ! VRF を作る
+ rd 65000:1   ! VRF を見分ける番号（MPLS VPN で使う。VRF-Lite では任意）
+ address-family ipv4   ! IPv4 で使う（これがないと IPv4 のアドレスを付けられない）
+ exit-address-family
+!
+interface GigabitEthernet0/0
+ vrf forwarding CUST-A   ! 先に VRF に入れる
+ ip address 192.168.1.1 255.255.255.0   ! そのあとで IP アドレス
+!
+router ospf 10 vrf CUST-A   ! VRF ごとにルーティングプロトコルを動かせる
+ network 192.168.1.0 0.0.0.255 area 0
+</pre>
+  </div>
+  <div data-tab="ip vrf（従来の書き方）">
+<pre data-cli="config" data-title="R1">
+ip vrf CUST-A   ! IPv4 だけの VRF
+ rd 65000:1
+!
+interface GigabitEthernet0/0
+ ip vrf forwarding CUST-A
+ ip address 192.168.1.1 255.255.255.0
+</pre>
+    <p><code>vrf definition</code> は IPv4 と IPv6 を1つの VRF で扱える（マルチプロトコル）。新しく作るならこちら。</p>
+  </div>
+</div>
+<div class="callout warning">
+  <p>IP アドレスを付けたあとに <code>vrf forwarding</code> を入れると、<code>% Interface … IPv4 disabled and address(es) removed due to enabling VRF …</code> と出て、<strong>IP アドレスが消える</strong>。VRF に入れてから IP アドレスを付ける。</p>
+</div>
+
+<h3>show で確かめる</h3>
+<ul>
+  <li><code>show vrf</code>：VRF と、属しているインタフェース</li>
+  <li><code>show ip route vrf CUST-A</code>：その VRF のルーティングテーブル。ふつうの <code>show ip route</code> には出ない</li>
+  <li><code>ping vrf CUST-A 192.168.1.10</code>：VRF を指定して ping する。指定しないと、ふつうのテーブルで探して届かない</li>
+</ul>
+
+<h3>やってみる：VRF</h3>
+<p>下の黒い画面をクリックして、R1 のコンソールのつもりでコマンドを打つ。「大きく表示」を押すと、ページの上に大きな画面で開く。</p>
+<div class="cli-lab" data-lab="vrf"></div>
+
+<!-- ============================================================ -->
+<h2>3. GRE トンネル</h2>
+
+<h3>何のための技術か</h3>
+<p>パケットを<strong>別の IP パケットで包んで</strong>、インターネットなどの向こうへ運ぶ。離れた拠点のルータ同士を、まるで直結しているように扱える。GRE は<strong>マルチキャストも運べる</strong>ので、トンネルの上で OSPF などのルーティングプロトコルを動かせる。ただし、<strong>暗号化はしない</strong>。</p>
+
+<figure class="fig">
+  <svg viewBox="0 0 640 110" role="img" aria-label="元のIPパケットの前に、GREヘッダと新しいIPヘッダが付く">
+    <rect class="tag" x="20" y="30" width="170" height="40" rx="4"/><text class="t" x="105" y="55" text-anchor="middle">新しい IP（外側）</text>
+    <rect class="tag" x="190" y="30" width="90" height="40" rx="4"/><text class="t" x="235" y="55" text-anchor="middle">GRE</text>
+    <rect class="cell" x="280" y="30" width="340" height="40" rx="4"/><text class="t" x="450" y="55" text-anchor="middle">元の IP パケット（中身はそのまま）</text>
+    <text class="s" x="150" y="92" text-anchor="middle">20 バイト ＋ 4 バイト ＝ 24 バイト増える</text>
+    <text class="s" x="450" y="92" text-anchor="middle">送信元・宛先はトンネルの両端（外側のアドレス）</text>
+  </svg>
+</figure>
+
+<h3>設定例</h3>
+<pre data-cli="config" data-title="R1">
+interface Tunnel0   ! トンネルのインタフェース
+ ip address 10.0.0.1 255.255.255.252   ! トンネルの中のアドレス
+ tunnel source GigabitEthernet0/0   ! 自分の外側（インタフェースか IP アドレス）
+ tunnel destination 198.51.100.1   ! 相手の外側のアドレス
+ ip mtu 1400   ! 包む分だけ小さくする
+ ip tcp adjust-mss 1360   ! TCP の MSS も合わせて、断片化を防ぐ
+!
+router ospf 1
+ network 10.0.0.0 0.0.0.3 area 0   ! トンネルで OSPF を動かす
+ network 192.168.1.0 0.0.0.255 area 0   ! LAN を広告
+</pre>
+<ul>
+  <li>トンネルが up になる条件：<strong>送信元のインタフェースが up</strong>で、<strong>宛先へのトンネル以外の経路がある</strong>こと。相手が設定していなくても up になる（keepalive を設定すると、相手が応えないと down になる）</li>
+  <li>OSPF では、トンネルはネットワークタイプが <strong>point-to-point</strong>、コストは帯域 100 kbps から <strong>1000</strong> になる</li>
+</ul>
+
+<h3>再帰ルーティングに注意</h3>
+<p>トンネルの<strong>宛先（相手の外側のアドレス）への経路が、そのトンネル自身を通る</strong>と、包んだパケットをまた同じトンネルに入れることになり、トンネルが落ちる（<code>%TUN-5-RECURDOWN: Tunnel0 temporarily disabled due to recursive routing</code>）。</p>
+<p>よくある原因は、<code>network 0.0.0.0 255.255.255.255 area 0</code> のように、<strong>外側のネットワークまでトンネルの上の OSPF で広告</strong>してしまうこと。外側のネットワークがトンネル経由で /30 のような長い経路として載ると、最長一致でデフォルトルートより優先される。<strong>OSPF にはトンネルと LAN だけを入れ</strong>、外側へは静的経路で行くようにする。</p>
+
+<h3>やってみる：GRE トンネル</h3>
+<div class="cli-lab" data-lab="gre"></div>
+
+<!-- ============================================================ -->
+<h2>4. IPsec</h2>
+
+<h3>何のための技術か</h3>
+<p>IP パケットを<strong>暗号化</strong>し、<strong>改ざんの検知</strong>と<strong>相手の確認</strong>をする。インターネット越しの拠点間 VPN で使う。鍵の交換は <strong>IKE</strong>（今は <strong>IKEv2</strong>）で行う。</p>
+
+<table>
+  <thead><tr><th></th><th>ESP</th><th>AH</th></tr></thead>
+  <tbody>
+    <tr><td>暗号化</td><td><strong>する</strong></td><td>しない</td></tr>
+    <tr><td>改ざんの検知・相手の確認</td><td>する</td><td>する</td></tr>
+    <tr><td>NAT との相性</td><td>NAT-T（UDP 4500）で越えられる</td><td>IP ヘッダも守るので、NAT を通れない</td></tr>
+    <tr><td>使われ方</td><td><strong>ふつうはこちら</strong></td><td>ほとんど使われない</td></tr>
+  </tbody>
+</table>
+
+<table>
+  <thead><tr><th>モード</th><th>守る範囲</th><th>使いどころ</th></tr></thead>
+  <tbody>
+    <tr><td><strong>トンネルモード</strong></td><td>元の IP パケット全体を包んで、新しい IP ヘッダを付ける</td><td>拠点間 VPN（ルータ同士）</td></tr>
+    <tr><td><strong>トランスポートモード</strong></td><td>中身（データ）だけを守る。IP ヘッダはそのまま</td><td>GRE over IPsec（GRE がすでに包んでいるので）</td></tr>
+  </tbody>
+</table>
+
+<p>IPsec だけではマルチキャストを運べないので、ルーティングプロトコルを動かすときは <strong>GRE over IPsec</strong>（GRE のトンネルを IPsec で守る）か、<strong>VTI</strong>（<code>tunnel mode ipsec ipv4</code> の、IPsec 専用のトンネルインタフェース）を使う。</p>
+
+<pre data-cli="config" data-title="R1（GRE over IPsec、IKEv2）">
+crypto ikev2 keyring KR
+ peer R2
+  address 198.51.100.1
+  pre-shared-key Cisco123   ! 相手と同じ事前共有鍵
+!
+crypto ikev2 profile IKEV2-PROF
+ match identity remote address 198.51.100.1 255.255.255.255
+ authentication remote pre-share
+ authentication local pre-share
+ keyring local KR
+!
+crypto ipsec transform-set TS esp-aes 256 esp-sha256-hmac   ! 暗号化と改ざんの検知の方式
+ mode transport   ! GRE を守るのでトランスポートモード
+!
+crypto ipsec profile IPSEC-PROF
+ set transform-set TS
+ set ikev2-profile IKEV2-PROF
+!
+interface Tunnel0
+ tunnel protection ipsec profile IPSEC-PROF   ! GRE のトンネルを IPsec で守る
+</pre>
+<p>確かめるときは <code>show crypto ikev2 sa</code>（鍵の交換ができたか）、<code>show crypto ipsec sa</code>（暗号化・復号したパケットの数）。</p>
+
+<!-- ============================================================ -->
+<h2>5. LISP</h2>
+<p>ふつうの IP アドレスは「<strong>誰か</strong>」と「<strong>どこにいるか</strong>」を兼ねている。LISP はこれを分けて、端末のアドレス（<strong>EID</strong>）と、端末がいる場所のルータのアドレス（<strong>RLOC</strong>）の対応表を、サーバで管理する。端末が移動しても EID は変わらず、RLOC の対応だけが書き換わる。SD-Access の<strong>コントロールプレーン</strong>で使われる。</p>
+<table>
+  <thead><tr><th>役割</th><th>やること</th></tr></thead>
+  <tbody>
+    <tr><td><strong>ITR</strong>（入口）</td><td>EID 宛てのパケットを受け、宛先の RLOC を調べて、包んで送る</td></tr>
+    <tr><td><strong>ETR</strong>（出口）</td><td>包まれたパケットをほどいて、EID に届ける。自分の配下の EID を Map Server に登録する</td></tr>
+    <tr><td><strong>Map Server</strong>（MS）</td><td>ETR から EID と RLOC の対応の登録を受ける</td></tr>
+    <tr><td><strong>Map Resolver</strong>（MR）</td><td>ITR からの問い合わせに答える</td></tr>
+    <tr><td>PITR・PETR</td><td>LISP を使っていないネットワークとの出入り口</td></tr>
+  </tbody>
+</table>
+<p>ITR と ETR の両方を兼ねるルータを <strong>xTR</strong>、MS と MR を兼ねるものを <strong>MS/MR</strong> と呼ぶ。</p>
+
+<!-- ============================================================ -->
+<h2>6. VXLAN</h2>
+<p><strong>L2 のフレームを UDP で包んで、L3 のネットワークの上を運ぶ</strong>。離れた場所に同じ L2 のセグメントを延ばせる。VLAN の番号は 12 ビット（約 4000）しかないが、VXLAN の <strong>VNI は 24 ビット</strong>（約 1600 万）ある。データセンターと、SD-Access の<strong>データプレーン</strong>で使われる。</p>
+<figure class="fig">
+  <svg viewBox="0 0 640 100" role="img" aria-label="元のEthernetフレームの前にVXLAN、UDP、外側のIPとMACが付く">
+    <rect class="tag" x="10" y="30" width="90" height="40" rx="4"/><text class="s" x="55" y="55" text-anchor="middle">外側 MAC</text>
+    <rect class="tag" x="100" y="30" width="90" height="40" rx="4"/><text class="s" x="145" y="55" text-anchor="middle">外側 IP</text>
+    <rect class="tag" x="190" y="30" width="100" height="40" rx="4"/><text class="s" x="240" y="55" text-anchor="middle">UDP 4789</text>
+    <rect class="tag" x="290" y="30" width="110" height="40" rx="4"/><text class="s" x="345" y="55" text-anchor="middle">VXLAN（VNI）</text>
+    <rect class="cell" x="400" y="30" width="230" height="40" rx="4"/><text class="t" x="515" y="55" text-anchor="middle">元の Ethernet フレーム</text>
+    <text class="s" x="320" y="92" text-anchor="middle">外側の IP の送信元・宛先は、両端の VTEP</text>
+  </svg>
+</figure>
+<table>
+  <thead><tr><th>用語</th><th>意味</th></tr></thead>
+  <tbody>
+    <tr><td><strong>VTEP</strong></td><td>包む・ほどく機器（スイッチやハイパーバイザ）</td></tr>
+    <tr><td><strong>VNI</strong></td><td>L2 のセグメントの番号（24 ビット）</td></tr>
+    <tr><td><strong>アンダーレイ</strong></td><td>VTEP 同士をつなぐ、ふつうの IP のネットワーク（OSPF などで経路を作る）</td></tr>
+    <tr><td><strong>オーバーレイ</strong></td><td>VXLAN で作った仮想の L2 のネットワーク</td></tr>
+    <tr><td>宛先の調べ方</td><td>フラッディングで MAC を学ぶ（flood and learn）か、<strong>BGP EVPN</strong> で MAC と IP を配る</td></tr>
+  </tbody>
+</table>
+<p>包む分だけフレームが大きくなる（約 50 バイト）ので、アンダーレイの <strong>MTU を大きく</strong>しておく。</p>
+
+<!-- ============================================================ -->
+<h2>確認問題</h2>
+<p>カードを押すと答えが出る。</p>
+<div class="flashcards">
+  <div class="fc"><div class="fc-q">タイプ 1 とタイプ 2 のハイパーバイザの違いは</div><div class="fc-a">タイプ 1 は<strong>ハードウェアの上で直接</strong>動く（ESXi など）。タイプ 2 は <strong>OS の上で</strong>アプリとして動く（VirtualBox など）。</div></div>
+  <div class="fc"><div class="fc-q">コンテナが仮想マシンより軽いのはなぜか</div><div class="fc-a">ホストの OS の<strong>カーネルを共有</strong>し、ゲスト OS を丸ごと持たないから。</div></div>
+  <div class="fc"><div class="fc-q">VRF を使うと、同じ IP アドレスを使えるのはなぜか</div><div class="fc-a">VRF ごとに<strong>別々のルーティングテーブル</strong>になるから。</div></div>
+  <div class="fc"><div class="fc-q">IP アドレスを付けたインタフェースに vrf forwarding を入れると、どうなるか</div><div class="fc-a"><strong>IP アドレスが消える</strong>。VRF に入れてから IP アドレスを付ける。</div></div>
+  <div class="fc"><div class="fc-q">VRF のルーティングテーブルを見る・VRF で ping するコマンドは</div><div class="fc-a"><code>show ip route vrf CUST-A</code>、<code>ping vrf CUST-A 192.168.1.10</code>。</div></div>
+  <div class="fc"><div class="fc-q">GRE の上で OSPF を動かせて、IPsec だけではできないのはなぜか</div><div class="fc-a">GRE は<strong>マルチキャスト</strong>を運べるが、IPsec（だけ）は運べないから。</div></div>
+  <div class="fc"><div class="fc-q">GRE で増えるヘッダは何バイトか。そのために何を設定するか</div><div class="fc-a"><strong>24 バイト</strong>（IP 20 ＋ GRE 4）。<code>ip mtu 1400</code>、<code>ip tcp adjust-mss 1360</code> で断片化を防ぐ。</div></div>
+  <div class="fc"><div class="fc-q">%TUN-5-RECURDOWN が出た。何が起きているか</div><div class="fc-a"><strong>再帰ルーティング</strong>。トンネルの宛先への経路が、トンネル自身を通っている（外側のネットワークをトンネル上の OSPF で広告した、など）。</div></div>
+  <div class="fc"><div class="fc-q">IPsec の ESP と AH の違いは</div><div class="fc-a">ESP は<strong>暗号化する</strong>、AH はしない（改ざんの検知だけ）。ふつうは ESP。</div></div>
+  <div class="fc"><div class="fc-q">GRE over IPsec でトランスポートモードを使うのはなぜか</div><div class="fc-a">GRE がすでに新しい IP ヘッダで包んでいるので、IPsec は中身を守るだけでよいから（ヘッダが余計に増えない）。</div></div>
+  <div class="fc"><div class="fc-q">LISP の EID と RLOC は、それぞれ何か</div><div class="fc-a"><strong>EID</strong> は端末のアドレス（誰か）、<strong>RLOC</strong> は端末がいる場所のルータのアドレス（どこか）。</div></div>
+  <div class="fc"><div class="fc-q">LISP で、ITR の問い合わせに答えるのは何か</div><div class="fc-a"><strong>Map Resolver</strong>（MR）。ETR からの登録を受けるのは Map Server（MS）。</div></div>
+  <div class="fc"><div class="fc-q">VXLAN の VNI は何ビットか。VXLAN が使う UDP のポートは</div><div class="fc-a">VNI は <strong>24 ビット</strong>（約 1600 万）。UDP <strong>4789</strong>。</div></div>
+  <div class="fc"><div class="fc-q">SD-Access で、LISP と VXLAN はそれぞれどこで使われるか</div><div class="fc-a">LISP は<strong>コントロールプレーン</strong>（端末の場所を管理）、VXLAN は<strong>データプレーン</strong>（パケットを運ぶ）。</div></div>
+</div>

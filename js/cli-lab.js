@@ -26,6 +26,7 @@
     { full: "gigabitethernet", key: "Gi", long: "GigabitEthernet", min: 1, re: /^\d+\/\d+(\/\d+)?$/ },
     { full: "loopback", key: "Lo", long: "Loopback", min: 1, re: /^\d+$/, create: true },
     { full: "port-channel", key: "Po", long: "Port-channel", min: 2, re: /^\d+$/, create: true },
+    { full: "tunnel", key: "Tu", long: "Tunnel", min: 2, re: /^\d+$/, create: true },
   ];
   function ifType(word) {
     const t = word.toLowerCase();
@@ -54,8 +55,8 @@
     };
   }
   const ifSort = ifCmp(["Po", "Gi", "Lo"]);
-  const ifSortRun = ifCmp(["Lo", "Po", "Gi"]); // ルータの show running-config の順
-  const ifSortBrief = ifCmp(["Gi", "Po", "Lo"]); // show ip interface brief の順
+  const ifSortRun = ifCmp(["Lo", "Tu", "Po", "Gi"]); // ルータの show running-config の順
+  const ifSortBrief = ifCmp(["Gi", "Po", "Lo", "Tu"]); // show ip interface brief の順
   const isIfTypePrefix = (w) => !!ifType(w);
 
   // "Gi1/0/1 - 2, Gi1/0/5" のような範囲
@@ -125,6 +126,7 @@
     refbw: { help: "<1-4294967>", desc: "基準の帯域幅（Mbps）", parse: (t) => numIn(t, 1, 4294967) },
     stpcost: { help: "<1-200000000>", desc: "ポートのコスト（GigabitEthernet の既定は 4）", parse: (t) => numIn(t, 1, 200000000) },
     pprio: { help: "<0-240>", desc: "ポートの優先度（16 の倍数。既定 128）", parse: (t) => numIn(t, 0, 240) },
+    rd: { help: "ASN:nn or IP-address:nn", desc: "ルート識別子（例: 65000:1）", parse: (t) => (/^(\d+|\d+\.\d+\.\d+\.\d+):\d+$/.test(t) ? t : null) },
     xacl: { help: "<100-199>", desc: "拡張アクセスリストの番号", parse: (t) => numIn(t, 100, 199) },
     aclref: { help: "WORD", desc: "アクセスリストの番号か名前", parse: (t) => (/^[\w-]{1,32}$/.test(t) ? t : null) },
     aseq: { help: "<1-2147483647>", desc: "行の番号（シーケンス番号）", parse: (t) => numIn(t, 1, 2147483647) },
@@ -166,6 +168,9 @@
     crypto: "暗号", key: "鍵", generate: "作る", rsa: "RSA の鍵", modulus: "鍵の長さ（ビット）", service: "サービスの設定", "password-encryption": "パスワードを見えにくくする（type 7）",
     aaa: "AAA", "new-model": "AAA を使い始める", standard: "標準 ACL（送信元だけを見る）", extended: "拡張 ACL（宛先・プロトコル・ポートも見る）", remark: "メモ",
     "exec-timeout": "操作がないと切る時間", in: "入ってくるとき", out: "出ていくとき",
+    vrf: "VRF（ルーティングテーブルを分ける）", definition: "VRF を作る", forwarding: "インタフェースを VRF に入れる", rd: "VRF を見分ける番号（ルート識別子）",
+    "address-family": "使うプロトコル", ipv4: "IPv4", "exit-address-family": "address-family を抜ける", tunnel: "トンネルの設定", destination: "トンネルの相手の外側のアドレス",
+    gre: "GRE", mtu: "MTU", tcp: "TCP", "adjust-mss": "TCP の MSS を書き換える", protection: "トンネルを暗号化する", ipsec: "IPsec", profile: "プロファイル", static: "静的経路",
     standby: "HSRP", preempt: "優先度が高ければ Active を奪う", version: "バージョン", nat: "NAT", inside: "内側（LAN 側）", outside: "外側（インターネット側）",
     source: "送信元のアドレスを変換", list: "アクセスリストで変換する相手を選ぶ", pool: "変換に使うアドレスの範囲", overload: "ポート番号で多重化する（PAT）",
     static: "1対1で固定して変換", netmask: "マスク", "access-list": "アクセスリスト", "access-lists": "アクセスリストの一覧", permit: "許可", deny: "拒否",
@@ -258,7 +263,8 @@
     return { mode: null, access: 1, native: 1, allowed: null, nonego: false, encap: null, group: null, gmode: null, shut: false, desc: "", portfast: false, bpduguard: null,
       stpCost: null, stpVlanCost: {}, stpPrio: null, stpVlanPrio: {}, guard: null, errdis: null,
       ip: null, ospfPid: null, ospfArea: null, ospfCost: null, ospfPrio: null, ospfNet: null, hello: null, dead: null,
-      standby: {}, hsrpVersion: null, nat: null, aclIn: null, aclOut: null };
+      standby: {}, hsrpVersion: null, nat: null, aclIn: null, aclOut: null,
+      vrf: null, tun: null, recur: false, ipMtu: null, mss: null };
   }
   const L2KEYS = ["mode", "access", "native", "allowed", "nonego", "encap"];
   function copyL2(from, to) {
@@ -287,6 +293,7 @@
       warned: new Set(),
       ospf: null, bgp: null, routeTimes: {}, adjUp: new Set(), bgpUp: new Set(), pending: null,
       acls: {}, natStatic: [], natDynamic: [], pools: {}, ntp: [], hsrpMem: {}, ntpServers: def.ntpServers || {}, natDest: def.natDest || null, flows: def.flows || null,
+      statics: [], vrfs: {},
       xacls: {}, users: {}, domain: null, rsaBits: null, sshVer: null, pwEncrypt: false, enableSecret: null, aaa: false,
       lines: { vty: { transport: null, login: null, password: null, acl: null }, con: { transport: null, login: null, password: null, acl: null } },
     };
@@ -305,6 +312,7 @@
 
   function linkUp(st, k) {
     if (k.startsWith("Lo")) return !!st.ifs[k] && !st.ifs[k].shut;
+    if (k.startsWith("Tu")) return tunnelUp(st, k);
     if (k.startsWith("Po")) return membersOf(st, k).some((m) => memberFlag(st, m) === "P");
     return !!st.links[k] && !st.ifs[k].shut && !st.ifs[k].errdis;
   }
@@ -704,7 +712,7 @@
     const out = [];
     Object.keys(st.ifs).forEach((k) => {
       const c = st.ifs[k];
-      if (!c.ip || !linkUp(st, k)) return;
+      if (!c.ip || c.vrf || !linkUp(st, k)) return; // VRF のインタフェースは、ふつうのテーブルには載らない
       const len = ifLen(c);
       out.push({ code: "C", net: netOf(c.ip.addr, len), len, ad: 0, metric: 0, ifk: k });
       if (len < 32) out.push({ code: "L", net: c.ip.addr, len: 32, ad: 0, metric: 0, ifk: k });
@@ -735,13 +743,14 @@
     const o = st.ospf;
     return o.passiveDefault ? !o.nonPassive.includes(k) : o.passive.includes(k);
   }
-  const ospfNetType = (st, k) => (k.startsWith("Lo") ? "LOOPBACK" : st.ifs[k].ospfNet === "point-to-point" ? "POINT_TO_POINT" : "BROADCAST");
+  const ospfNetType = (st, k) => (k.startsWith("Lo") ? "LOOPBACK" : k.startsWith("Tu") || st.ifs[k].ospfNet === "point-to-point" ? "POINT_TO_POINT" : "BROADCAST");
   const helloOf = (c) => c.hello || 10;
   const deadOf = (c) => c.dead || helloOf(c) * 4;
   function ospfCost(st, k) {
     const c = st.ifs[k];
     if (c.ospfCost) return c.ospfCost;
     if (k.startsWith("Lo")) return 1;
+    if (k.startsWith("Tu")) return Math.max(1, Math.floor(st.ospf.refbw / 0.1)); // トンネルの帯域は 100 kbps
     return Math.max(1, Math.floor(st.ospf.refbw / 1000)); // GigabitEthernet は 1000 Mbps
   }
 
@@ -829,7 +838,7 @@
 
   // ---------------------------------------------------------------- ルータ: ルーティングテーブル
   function rib(st, noBgp) {
-    const cand = connectedRoutes(st).concat(ospfRoutes(st), !noBgp && st.bgp ? bgpRoutes(st) : []);
+    const cand = connectedRoutes(st).concat(staticRoutes(st), ospfRoutes(st), !noBgp && st.bgp ? bgpRoutes(st) : []);
     const best = new Map();
     cand.forEach((r) => {
       const key = r.net + "/" + r.len;
@@ -859,10 +868,10 @@
     "       + - replicated route, % - next hop override, p - overrides from PfR",
     "",
   ];
-  function showIpRoute(st, only) {
-    const all = rib(st);
-    const routes = all.filter((r) => !only || (only === "connected" ? r.code === "C" || r.code === "L" : r.code.startsWith(only === "ospf" ? "O" : "B")));
-    const out = ROUTE_CODES.slice();
+  function showIpRoute(st, only, vrf) {
+    const all = vrf ? vrfRib(st, vrf) : rib(st);
+    const routes = all.filter((r) => !only || (only === "connected" ? r.code === "C" || r.code === "L" : only === "static" ? r.code === "S" : r.code.startsWith(only === "ospf" ? "O" : "B")));
+    const out = (vrf ? ["", "Routing Table: " + vrf] : []).concat(ROUTE_CODES.slice());
     const def = all.find((r) => r.len === 0 && r.via);
     out.push(def ? "Gateway of last resort is " + def.via[0].ip + " to network 0.0.0.0" : "Gateway of last resort is not set", "");
     const emitRoute = (r, width, withLen) => {
@@ -898,7 +907,7 @@
     const out = ["Interface              IP-Address      OK? Method Status                Protocol"];
     Object.keys(st.ifs).sort(ifSortBrief).forEach((k) => {
       const c = st.ifs[k];
-      const status = c.shut ? "administratively down" : linkUp(st, k) ? "up" : "down";
+      const status = c.shut ? "administratively down" : linkUp(st, k) || k.startsWith("Tu") ? "up" : "down";
       const proto = linkUp(st, k) ? "up" : "down";
       out.push(pad(longIf(k), 23) + pad(c.ip ? c.ip.addr : "unassigned", 16) + "YES " + pad(c.ip ? "manual" : "unset", 7) + pad(status, 22) + proto);
     });
@@ -1056,7 +1065,9 @@
   function routerIfLines(st, k) {
     const c = st.ifs[k], out = ["interface " + longIf(k)];
     if (c.desc) out.push(" description " + c.desc);
+    if (c.vrf) out.push((st.vrfs[c.vrf] && st.vrfs[c.vrf].legacy ? " ip vrf forwarding " : " vrf forwarding ") + c.vrf);
     out.push(c.ip ? " ip address " + c.ip.addr + " " + c.ip.mask : " no ip address");
+    out.push(...tunIfLines(st, k));
     if (c.ospfNet) out.push(" ip ospf network " + c.ospfNet);
     if (c.hello) out.push(" ip ospf hello-interval " + c.hello);
     if (c.dead) out.push(" ip ospf dead-interval " + c.dead);
@@ -1071,6 +1082,7 @@
   }
   function showRunRouter(st) {
     const body = ["!", "version 17.9", "hostname " + st.host, "!"];
+    body.push(...virtHeadLines(st));
     body.push(...secureHeadLines(st));
     Object.keys(st.ifs).sort(ifSortRun).forEach((k) => body.push(...routerIfLines(st, k), "!"));
     if (st.ospf) {
@@ -1092,6 +1104,7 @@
       body.push("!");
     }
     body.push(...svcGlobalLines(st));
+    body.push(...virtTailLines(st));
     body.push(...secureAclLines(st));
     body.push(...secureLineLines(st));
     body.push("end");
@@ -1106,7 +1119,7 @@
   const ROUTER_DEFS = [
     ["user priv", "show ip interface brief", (c) => c.out(showIpIntBrief(c.st)), "rt"],
     ["user priv", "show ip route", (c) => c.out(showIpRoute(c.st)), "rt"],
-    ["user priv", "show ip route (ospf|bgp|connected)", (c) => c.out(showIpRoute(c.st, c.cmd.ctx.split(" ").pop())), "rt"],
+    ["user priv", "show ip route (ospf|bgp|connected|static)", (c) => c.out(showIpRoute(c.st, c.cmd.ctx.split(" ").pop())), "rt"],
     ["user priv", "show ip ospf neighbor", (c) => c.out(c.st.ospf ? showOspfNeighbor(c.st) : []), "rt"],
     ["user priv", "show ip ospf interface", (c) => c.out(c.st.ospf ? ospfIfs(c.st).flatMap((k) => showOspfInt(c.st, k)) : []), "rt"],
     ["user priv", "show ip ospf interface brief", (c) => c.out(c.st.ospf ? showOspfIntBrief(c.st) : []), "rt"],
@@ -1138,7 +1151,7 @@
       const [addr, mask] = c.args, len = maskLen(mask);
       if (len == null) { c.out(["Bad mask 0x" + ip2n(mask).toString(16).toUpperCase() + " for address " + addr]); return; }
       const k = c.st.ctx[0];
-      const clash = Object.keys(c.st.ifs).find((x) => x !== k && c.st.ifs[x].ip && !c.st.ifs[x].shut &&
+      const clash = Object.keys(c.st.ifs).find((x) => x !== k && c.st.ifs[x].ip && !c.st.ifs[x].shut && (c.st.ifs[x].vrf || null) === (c.st.ifs[k].vrf || null) &&
         (inNet(addr, netOf(c.st.ifs[x].ip.addr, ifLen(c.st.ifs[x])), Math.min(len, ifLen(c.st.ifs[x])))));
       if (clash) { c.out(["% " + netOf(addr, len) + " overlaps with " + longIf(clash)]); return; }
       c.st.ifs[k].ip = { addr, mask };
@@ -1738,6 +1751,179 @@
   }
   ROUTER_DEFS.push(...SECURE_DEFS);
 
+
+  // ---------------------------------------------------------------- ルータ: 静的経路・GRE トンネル・VRF
+  // トンネルの送信元のアドレス（インタフェース名か IP アドレス）
+  function tunSrcIp(st, c) {
+    if (!c.tun || !c.tun.src) return null;
+    if (parseIp(c.tun.src)) return c.tun.src;
+    const s = st.ifs[c.tun.src];
+    return s && s.ip && !s.vrf && linkUp(st, c.tun.src) ? s.ip.addr : null;
+  }
+  // トンネルの宛先に、トンネル以外の道（直結と静的経路）で届くか
+  function underlayReach(st, ip) {
+    const conn = Object.keys(st.ifs).filter((k) => !k.startsWith("Tu") && st.ifs[k].ip && !st.ifs[k].vrf && linkUp(st, k));
+    if (conn.some((k) => inNet(ip, netOf(st.ifs[k].ip.addr, ifLen(st.ifs[k])), ifLen(st.ifs[k])))) return true;
+    return st.statics.some((r) => inNet(ip, r.net, r.len) && (r.ifk ? linkUp(st, r.ifk) : conn.some((k) => inNet(r.nh, netOf(st.ifs[k].ip.addr, ifLen(st.ifs[k])), ifLen(st.ifs[k])))));
+  }
+  function tunnelUp(st, k) {
+    const c = st.ifs[k];
+    if (!c || c.shut || !c.tun || !c.tun.dst || c.recur) return false;
+    return !!tunSrcIp(st, c) && underlayReach(st, c.tun.dst);
+  }
+  // 静的経路（次のホップが直結のネットワークにあるときだけ載る）
+  function staticRoutes(st) {
+    const conn = connectedRoutes(st).filter((r) => r.code === "C");
+    const out = [];
+    st.statics.forEach((s) => {
+      if (s.ifk) { if (linkUp(st, s.ifk)) out.push({ code: "S", net: s.net, len: s.len, ad: s.ad || 1, metric: 0, ifk: s.ifk }); return; }
+      const hit = conn.find((r) => inNet(s.nh, r.net, r.len));
+      if (hit) out.push({ code: "S", net: s.net, len: s.len, ad: s.ad || 1, metric: 0, via: [{ ip: s.nh }] });
+    });
+    return out;
+  }
+  // VRF ごとのルーティングテーブル（いまは直結だけ）
+  function vrfRib(st, vrf) {
+    const out = [];
+    Object.keys(st.ifs).forEach((k) => {
+      const c = st.ifs[k];
+      if (c.vrf !== vrf || !c.ip || !linkUp(st, k)) return;
+      const len = ifLen(c);
+      out.push({ code: "C", net: netOf(c.ip.addr, len), len, ad: 0, metric: 0, ifk: k });
+      if (len < 32) out.push({ code: "L", net: c.ip.addr, len: 32, ad: 0, metric: 0, ifk: k });
+    });
+    return out.sort((a, b) => ip2n(a.net) - ip2n(b.net) || a.len - b.len);
+  }
+  function pingVrf(st, vrf, ip) {
+    const r = vrfRib(st, vrf).filter((x) => inNet(ip, x.net, x.len)).sort((a, b) => b.len - a.len)[0];
+    const local = Object.values(st.ifs).some((c) => c.vrf === vrf && c.ip && c.ip.addr === ip);
+    const ok = local || (!!r && !!st.links[r.ifk] && (st.links[r.ifk].hosts || []).includes(ip));
+    return ["Type escape sequence to abort.", "Sending 5, 100-byte ICMP Echos to " + ip + ", timeout is 2 seconds:", ok ? "!!!!!" : ".....",
+      ok ? "Success rate is 100 percent (5/5), round-trip min/avg/max = 1/1/2 ms" : "Success rate is 0 percent (0/5)"];
+  }
+  function showVrf(st, legacy) {
+    const out = [legacy ? "  Name                             Default RD            Interfaces" : "  Name                             Default RD            Protocols   Interfaces"];
+    Object.keys(st.vrfs).sort().forEach((n) => {
+      const v = st.vrfs[n];
+      const ifs = Object.keys(st.ifs).sort(ifSortBrief).filter((k) => st.ifs[k].vrf === n);
+      out.push("  " + pad(n, 33) + pad(v.rd || "<not set>", 22) + (legacy ? "" : pad(v.af ? "ipv4" : "", 12)) + (ifs[0] || ""));
+      ifs.slice(1).forEach((k) => out.push(" ".repeat(legacy ? 57 : 69) + k));
+    });
+    return out;
+  }
+  function virtHeadLines(st) {
+    const out = [];
+    Object.keys(st.vrfs).sort().forEach((n) => {
+      const v = st.vrfs[n];
+      if (v.legacy) { out.push("ip vrf " + n); if (v.rd) out.push(" rd " + v.rd); out.push("!"); return; }
+      out.push("vrf definition " + n);
+      if (v.desc) out.push(" description " + v.desc);
+      if (v.rd) out.push(" rd " + v.rd);
+      if (v.af) out.push(" !", " address-family ipv4", " exit-address-family");
+      out.push("!");
+    });
+    return out;
+  }
+  function virtTailLines(st) {
+    const out = st.statics.map((r) => "ip route " + r.net + " " + lenMask(r.len) + " " + (r.ifk ? longIf(r.ifk) : r.nh));
+    if (out.length) out.push("!");
+    return out;
+  }
+  function tunIfLines(st, k) {
+    const c = st.ifs[k], out = [];
+    if (c.ipMtu) out.push(" ip mtu " + c.ipMtu);
+    if (c.mss) out.push(" ip tcp adjust-mss " + c.mss);
+    if (c.tun) {
+      if (c.tun.src) out.push(" tunnel source " + (parseIp(c.tun.src) ? c.tun.src : longIf(c.tun.src)));
+      if (c.tun.dst) out.push(" tunnel destination " + c.tun.dst);
+      if (c.tun.prot) out.push(" tunnel protection ipsec profile " + c.tun.prot);
+    }
+    return out;
+  }
+  // ワールド: トンネルの両端（宛先と送信元が互いに合っていて、どちらも up）を、つながっている機器として扱う
+  function tunnelPairs(w) {
+    const out = [];
+    const rts = w.names.filter((n) => w.devs[n].dev === "rt");
+    rts.forEach((a, i) => rts.slice(i + 1).forEach((b) => {
+      const A = w.devs[a], B = w.devs[b];
+      Object.keys(A.ifs).filter((k) => k.startsWith("Tu")).forEach((ka) => Object.keys(B.ifs).filter((k) => k.startsWith("Tu")).forEach((kb) => {
+        const ca = A.ifs[ka], cb = B.ifs[kb];
+        if (!tunnelUp(A, ka) || !tunnelUp(B, kb)) return;
+        if (ca.tun.dst === tunSrcIp(B, cb) && cb.tun.dst === tunSrcIp(A, ca)) out.push([a, ka, b, kb]);
+      }));
+    }));
+    return out;
+  }
+  function virtLogs(st, log) {
+    Object.keys(st.ifs).filter((k) => k.startsWith("Tu")).forEach((k) => {
+      const c = st.ifs[k];
+      const rk = "recur:" + k;
+      if (c.recur && !st.warned.has(rk)) { log("%TUN-5-RECURDOWN: " + longIf(k) + " temporarily disabled due to recursive routing"); st.warned.add(rk); }
+      if (!c.recur) st.warned.delete(rk);
+      const up = linkUp(st, k), uk = "tunup:" + k, was = st.warned.has(uk);
+      if (up !== was) {
+        log("%LINEPROTO-5-UPDOWN: Line protocol on Interface " + longIf(k) + ", changed state to " + (up ? "up" : "down"));
+        if (up) st.warned.add(uk); else st.warned.delete(uk);
+      }
+    });
+  }
+
+  const VIRT_DEFS = [
+    ["config", "ip route <ip> <mask> <ip>", (c) => addStatic(c, { nh: c.args[2] }), "rt"],
+    ["config", "ip route <ip> <mask> <if>", (c) => addStatic(c, { ifk: c.args[2] }), "rt"],
+    ["config", "no ip route <ip> <mask> <line>", (c) => { const len = maskLen(c.args[1]); c.st.statics = c.st.statics.filter((r) => !(r.net === netOf(c.args[0], len) && r.len === len)); }, "rt"],
+    ["if", "tunnel source <if>", (c) => ospfOnIfs(c, (i) => { i.tun = i.tun || {}; i.tun.src = c.args[0]; }), "rt"],
+    ["if", "tunnel source <ip>", (c) => ospfOnIfs(c, (i) => { i.tun = i.tun || {}; i.tun.src = c.args[0]; }), "rt"],
+    ["if", "tunnel destination <ip>", (c) => ospfOnIfs(c, (i) => { i.tun = i.tun || {}; i.tun.dst = c.args[0]; }), "rt"],
+    ["if", "no tunnel source", (c) => ospfOnIfs(c, (i) => { if (i.tun) i.tun.src = null; }), "rt"],
+    ["if", "no tunnel destination", (c) => ospfOnIfs(c, (i) => { if (i.tun) i.tun.dst = null; }), "rt"],
+    ["if", "tunnel mode gre ip", () => {}, "rt"],
+    ["if", "tunnel protection ipsec profile <word>", (c) => ospfOnIfs(c, (i) => { i.tun = i.tun || {}; i.tun.prot = c.args[0]; }), "rt"],
+    ["if", "ip mtu <num>", (c) => ospfOnIfs(c, (i) => (i.ipMtu = c.args[0])), "rt"],
+    ["if", "ip tcp adjust-mss <num>", (c) => ospfOnIfs(c, (i) => (i.mss = c.args[0])), "rt"],
+    ["config", "vrf definition <word>", (c) => { if (!c.st.vrfs[c.args[0]]) c.st.vrfs[c.args[0]] = { rd: null, af: false, desc: "" }; c.st.mode = "vrfdef"; c.st.ctx = c.args[0]; }, "rt"],
+    ["config", "ip vrf <word>", (c) => { if (!c.st.vrfs[c.args[0]]) c.st.vrfs[c.args[0]] = { rd: null, af: true, legacy: true }; c.st.mode = "ipvrf"; c.st.ctx = c.args[0]; }, "rt"],
+    ["config", "no vrf definition <word>", (c) => removeVrf(c), "rt"],
+    ["config", "no ip vrf <word>", (c) => removeVrf(c), "rt"],
+    ["vrfdef ipvrf", "rd <rd>", (c) => (c.st.vrfs[c.st.ctx].rd = c.args[0]), "rt"],
+    ["vrfdef", "description <line>", (c) => (c.st.vrfs[c.st.ctx].desc = c.args[0]), "rt"],
+    ["vrfdef", "address-family ipv4", (c) => { c.st.vrfs[c.st.ctx].af = true; c.st.mode = "vrfaf"; }, "rt"],
+    ["vrfaf", "exit-address-family", (c) => (c.st.mode = "vrfdef"), "rt"],
+    ["vrfaf", "exit", (c) => (c.st.mode = "vrfdef"), "rt"],
+    ["if", "vrf forwarding <word>", (c) => setVrf(c, c.args[0]), "rt"],
+    ["if", "ip vrf forwarding <word>", (c) => setVrf(c, c.args[0]), "rt"],
+    ["if", "no vrf forwarding <word>", (c) => setVrf(c, null), "rt"],
+    ["if", "no ip vrf forwarding <word>", (c) => setVrf(c, null), "rt"],
+    ["user priv", "show vrf", (c) => c.out(showVrf(c.st)), "rt"],
+    ["user priv", "show ip vrf", (c) => c.out(showVrf(c.st, true)), "rt"],
+    ["user priv", "show ip route vrf <word>", (c) => c.out(c.st.vrfs[c.args[0]] ? showIpRoute(c.st, null, c.args[0]) : ["% IP routing table " + c.args[0] + " does not exist"]), "rt"],
+    ["user priv", "ping vrf <word> <ip>", (c) => c.out(c.st.vrfs[c.args[0]] ? pingVrf(c.st, c.args[0], c.args[1]) : ["% VRF " + c.args[0] + " does not have a usable source address"]), "rt"],
+  ];
+  function addStatic(c, x) {
+    const len = maskLen(c.args[1]);
+    if (len == null) { c.out(["%Inconsistent address and mask"]); return; }
+    const net = netOf(c.args[0], len);
+    c.st.statics = c.st.statics.filter((r) => !(r.net === net && r.len === len && r.nh === x.nh && r.ifk === x.ifk));
+    c.st.statics.push(Object.assign({ net, len }, x));
+  }
+  function setVrf(c, name) {
+    if (name && !c.st.vrfs[name]) { c.out(["% VRF " + name + " not configured."]); return; }
+    c.st.ctx.forEach((k) => {
+      const i = c.st.ifs[k];
+      const old = i.vrf;
+      if ((old || null) === (name || null)) return;
+      if (i.ip) c.out(["% Interface " + longIf(k) + " IPv4 disabled and address(es) removed due to " + (name ? "enabling VRF " + name : "disabling VRF " + old)]);
+      i.ip = null;
+      i.vrf = name;
+    });
+  }
+  function removeVrf(c) {
+    const n = c.args[0];
+    Object.keys(c.st.ifs).forEach((k) => { if (c.st.ifs[k].vrf === n) { c.st.ifs[k].vrf = null; c.st.ifs[k].ip = null; } });
+    delete c.st.vrfs[n];
+  }
+  ROUTER_DEFS.push(...VIRT_DEFS);
+
   // ルータの動きから出るログ（隣接の変化、エリアの不一致、BGP の接続）
   function routerLogs(st, log) {
     if (st.ospf) st.lastPid = st.ospf.pid;
@@ -1784,6 +1970,7 @@
     est.forEach((ip) => { if (!st.bgpUp.has(ip)) { log("%BGP-5-ADJCHANGE: neighbor " + ip + " Up"); st.bgpUp.add(ip); } });
     [...st.bgpUp].forEach((ip) => { if (!est.has(ip)) { log("%BGP-5-ADJCHANGE: neighbor " + ip + " Down Neighbor deleted"); st.bgpUp.delete(ip); } });
     hsrpLogs(st, log);
+    virtLogs(st, log);
   }
 
   // ---------------------------------------------------------------- コマンドの定義
@@ -1831,9 +2018,9 @@
     ["priv", "write", (c) => c.out(["Building configuration...", "[OK]"])],
     ["priv", "copy running-config startup-config", (c) => c.out(["Destination filename [startup-config]? ", "Building configuration...", "[OK]"])],
 
-    ["config if vlan rospf rbgp nacls nacle line", "end", (c) => endConfig(c)],
+    ["config if vlan rospf rbgp nacls nacle line vrfdef ipvrf vrfaf", "end", (c) => endConfig(c)],
     ["config", "exit", (c) => endConfig(c)],
-    ["if vlan rospf rbgp nacls nacle line", "exit", (c) => { c.st.mode = "config"; c.st.ctx = null; }],
+    ["if vlan rospf rbgp nacls nacle line vrfdef ipvrf", "exit", (c) => { c.st.mode = "config"; c.st.ctx = null; }],
     ["config", "hostname <word>", (c) => (c.st.host = c.args[0])],
     ["config", "vlan <vlans>", (c) => {
       c.args[0].forEach((v) => { if (!c.st.vlans.has(v)) c.st.vlans.set(v, vlanName(v)); });
@@ -1984,7 +2171,7 @@
   }
 
   const CMDS = { sw: compile(DEFS, "sw"), rt: compile(DEFS.concat(ROUTER_DEFS), "rt") };
-  const CONFIG_MODES = ["config", "if", "vlan", "rospf", "rbgp", "nacls", "nacle", "line"];
+  const CONFIG_MODES = ["config", "if", "vlan", "rospf", "rbgp", "nacls", "nacle", "line", "vrfdef", "ipvrf", "vrfaf"];
 
   // ---------------------------------------------------------------- 機器の動きから出るログ
   function afterCommand(st, log) {
@@ -2040,6 +2227,22 @@
   }
 
   function syncWorld(w) {
+    Object.values(w.devs).forEach((st) => Object.keys(st.ifs).forEach((k) => { if (k.startsWith("Tu")) st.ifs[k].recur = false; }));
+    syncWorldOnce(w);
+    // 再帰ルーティング: トンネルの宛先への経路が、そのトンネル自身を通るようになったら、トンネルを落とす
+    let again = false;
+    Object.values(w.devs).forEach((st) => {
+      if (st.dev !== "rt") return;
+      Object.keys(st.ifs).filter((k) => k.startsWith("Tu")).forEach((k) => {
+        const c = st.ifs[k];
+        if (!linkUp(st, k)) return;
+        const r = lookup(st, c.tun.dst);
+        if (r && r.via && r.via.some((v) => v.ifk === k)) { c.recur = true; again = true; }
+      });
+    });
+    if (again) syncWorldOnce(w);
+  }
+  function syncWorldOnce(w) {
     const D = w.devs;
     Object.values(D).forEach((st) => {
       st.links = {};
@@ -2061,6 +2264,8 @@
       }
     };
     w.conns.forEach(([a, pa, b, pb]) => { pair(D[a], pa, D[b], pb); pair(D[b], pb, D[a], pa); });
+    w.tconns = tunnelPairs(w);
+    w.tconns.forEach(([a, pa, b, pb]) => { pair(D[a], pa, D[b], pb); pair(D[b], pb, D[a], pa); });
 
     // 2. STP: 各スイッチが「知っているルートとそこまでのコスト」を隣に伝え合う。ルートガードのポートでは受け付けない
     const sws = w.names.filter((n) => D[n].dev === "sw");
@@ -2102,7 +2307,7 @@
     // 3. OSPF: 隣が hello を出しているリンクに、隣のルータの情報と経路を載せる（経路は数回まわして遠くまで伝える）
     const rts = w.names.filter((n) => D[n].dev === "rt");
     const ospfConns = [];
-    w.conns.forEach(([a, pa, b, pb]) => {
+    w.conns.concat(w.tconns).forEach(([a, pa, b, pb]) => {
       if (D[a].dev !== "rt" || D[b].dev !== "rt") return;
       ospfConns.push([a, pa, b, pb], [b, pb, a, pa]);
     });
@@ -2121,7 +2326,7 @@
       const c = peer.ifs[q];
       const routes = {};
       own(peer).concat(learned[e]).forEach((r) => { const key = r.net + "/" + r.len; if (!routes[key] || r.cost < routes[key].cost) routes[key] = r; });
-      L.ospf = { rid: peer.ospf.rid, ip: c.ip.addr, len: ifLen(c), area: a.area, hello: helloOf(c), dead: deadOf(c), prio: c.ospfPrio != null ? c.ospfPrio : 1, net: c.ospfNet, routes: Object.values(routes) };
+      L.ospf = { rid: peer.ospf.rid, ip: c.ip.addr, len: ifLen(c), area: a.area, hello: helloOf(c), dead: deadOf(c), prio: c.ospfPrio != null ? c.ospfPrio : 1, net: ospfNetType(peer, q) === "POINT_TO_POINT" ? "point-to-point" : c.ospfNet, routes: Object.values(routes) };
     });
     setOspf();
     for (let i = 0; i < rts.length + 1; i++) {
@@ -3062,12 +3267,140 @@
       ],
     },
 
+
+    // ---------------------------------------------------------------- 仮想化
+    vrf: {
+      title: "VRF で顧客ごとにテーブルを分ける",
+      device: "router",
+      figure: '<svg viewBox="0 0 640 170" role="img" aria-label="R1の中にVRF CUST-AとCUST-B。どちらの顧客も192.168.1.0/24"><path class="ln" d="M170 70 H235 M405 70 H470"/><rect class="pc" x="10" y="42" width="160" height="56" rx="8"/><text class="t" x="90" y="66" text-anchor="middle">顧客 A</text><text class="s" x="90" y="84" text-anchor="middle">PC 192.168.1.10</text><rect class="sw" x="235" y="30" width="170" height="80" rx="16"/><text class="t" x="320" y="50" text-anchor="middle">R1</text><rect class="tag" x="245" y="60" width="72" height="22" rx="5"/><text class="s" x="281" y="75" text-anchor="middle">CUST-A</text><rect class="tag" x="323" y="60" width="72" height="22" rx="5"/><text class="s" x="359" y="75" text-anchor="middle">CUST-B</text><rect class="pc" x="470" y="42" width="160" height="56" rx="8"/><text class="t" x="550" y="66" text-anchor="middle">顧客 B</text><text class="s" x="550" y="84" text-anchor="middle">PC 192.168.1.10</text><text class="s" x="227" y="62" text-anchor="end">Gi0/0</text><text class="s" x="413" y="62">Gi0/1</text><text class="s" x="320" y="140" text-anchor="middle">どちらの顧客も 192.168.1.0/24。VRF で別々のテーブルにすれば、同じアドレスを使える</text></svg>',
+      lead: "1台のルータ R1 で、2つの顧客のネットワークを分ける。どちらの顧客も 192.168.1.0/24 を使っている。",
+      facts: [["Gi0/0", "→ 顧客 A（PC 192.168.1.10）"], ["Gi0/1", "→ 顧客 B（PC 192.168.1.10。A と同じアドレス）"], ["準備", "どちらのインタフェースも、IP アドレスはまだ付けていない（no shutdown 済み）"]],
+      goals: [
+        "VRF CUST-A と CUST-B を作り、IPv4 で使えるようにする",
+        "Gi0/0 を CUST-A、Gi0/1 を CUST-B に入れ、どちらにも 192.168.1.1/24 を付ける",
+        "ping vrf で、どちらの顧客の PC（192.168.1.10）にも届くことを確かめる",
+        "show ip route vrf で、テーブルが分かれていることを確かめる",
+      ],
+      links: { "Gi0/0": { hosts: ["192.168.1.10"] }, "Gi0/1": { hosts: ["192.168.1.10"] } },
+      setup(st) {
+        st.ifs["Gi0/0"].shut = false;
+        st.ifs["Gi0/1"].shut = false;
+      },
+      checks: [
+        ["VRF CUST-A と CUST-B があり、IPv4 を使える", (st) => ["CUST-A", "CUST-B"].every((n) => st.vrfs[n] && st.vrfs[n].af)],
+        ["Gi0/0 が CUST-A で 192.168.1.1/24", (st) => { const c = st.ifs["Gi0/0"]; return c.vrf === "CUST-A" && !!c.ip && c.ip.addr === "192.168.1.1" && c.ip.mask === "255.255.255.0"; }],
+        ["Gi0/1 が CUST-B で 192.168.1.1/24", (st) => { const c = st.ifs["Gi0/1"]; return c.vrf === "CUST-B" && !!c.ip && c.ip.addr === "192.168.1.1" && c.ip.mask === "255.255.255.0"; }],
+        ["どちらの顧客の PC にも届く（ping vrf）", (st) => ["CUST-A", "CUST-B"].every((n) => pingVrf(st, n, "192.168.1.10")[2] === "!!!!!")],
+      ],
+      hint:
+        "<p>VRF は <code>vrf definition CUST-A</code> で作り、中で <code>address-family ipv4</code> → <code>exit-address-family</code>（これで IPv4 に使える）。<br>インタフェースでは<strong>先に</strong> <code>vrf forwarding CUST-A</code>、<strong>そのあとで</strong> <code>ip address</code>。順番が逆だと、VRF に入れたときに IP アドレスが消える。<br>確かめるときは、VRF の名前を付けて <code>show ip route vrf CUST-A</code>・<code>ping vrf CUST-A 192.168.1.10</code>。</p>",
+      answer: [
+        { dev: "R1", lines: [
+          "enable",
+          "configure terminal",
+          "vrf definition CUST-A   ! 顧客 A の VRF",
+          " rd 65000:1   ! VRF を見分ける番号（任意）",
+          " address-family ipv4   ! IPv4 で使う",
+          " exit-address-family",
+          "vrf definition CUST-B",
+          " rd 65000:2",
+          " address-family ipv4",
+          " exit-address-family",
+          "interface Gi0/0",
+          " vrf forwarding CUST-A   ! 先に VRF に入れる（後だと IP アドレスが消える）",
+          " ip address 192.168.1.1 255.255.255.0",
+          "interface Gi0/1",
+          " vrf forwarding CUST-B",
+          " ip address 192.168.1.1 255.255.255.0   ! VRF が違うので、同じアドレスでよい",
+          " end",
+          "show vrf   ! VRF とインタフェースの対応",
+          "show ip route vrf CUST-A   ! CUST-A だけのテーブル",
+          "ping vrf CUST-A 192.168.1.10   ! 顧客 A の PC に届く",
+          "ping vrf CUST-B 192.168.1.10   ! 顧客 B の PC にも届く",
+        ] },
+      ],
+    },
+
+    gre: {
+      title: "GRE トンネルで拠点をつなぐ",
+      device: "router",
+      figure: '<svg viewBox="0 0 640 200" role="img" aria-label="R1とR2がインターネット越しにGREトンネルでつながる"><path class="ln" d="M190 100 H255 M385 100 H450"/><path class="po" d="M120 72 C200 30, 440 30, 520 72"/><text class="s" x="320" y="30" text-anchor="middle">Tunnel0（10.0.0.0/30）を GRE でつなぐ</text><rect class="sw" x="50" y="72" width="140" height="56" rx="18"/><text class="t" x="120" y="96" text-anchor="middle">R1</text><text class="s" x="120" y="114" text-anchor="middle">Gi0/0 203.0.113.1</text><rect class="pc" x="255" y="76" width="130" height="48" rx="24"/><text class="t" x="320" y="105" text-anchor="middle">インターネット</text><rect class="box" x="450" y="72" width="140" height="56" rx="18"/><text class="t" x="520" y="96" text-anchor="middle">R2</text><text class="s" x="520" y="114" text-anchor="middle">Gi0/0 198.51.100.1</text><path class="ln" d="M120 128 V152 M520 128 V152"/><rect class="pc" x="55" y="152" width="130" height="34" rx="8"/><text class="s" x="120" y="174" text-anchor="middle">LAN 192.168.1.0/24</text><rect class="pc" x="455" y="152" width="130" height="34" rx="8"/><text class="s" x="520" y="174" text-anchor="middle">LAN 192.168.2.0/24</text></svg>',
+      lead: "インターネットの向こうにある R1 と R2 を GRE トンネルでつなぎ、OSPF で互いの LAN を学ばせる。",
+      facts: [["R1 Gi0/0", "203.0.113.1/30 → インターネット（デフォルトルートは設定済み）"], ["R1 Gi0/1", "192.168.1.1/24 → R1 の LAN"], ["R2 Gi0/0", "198.51.100.1/30 → インターネット（デフォルトルートは設定済み）"], ["R2 Gi0/1", "192.168.2.1/24 → R2 の LAN"], ["トンネル", "Tunnel0 に 10.0.0.1/30（R1）・10.0.0.2/30（R2）を使う"]],
+      goals: [
+        "R1 と R2 に Tunnel0 を作る（送信元は Gi0/0、宛先は相手の Gi0/0 のアドレス）",
+        "両方で OSPF を動かし、トンネルと LAN をエリア 0 に入れる",
+        "R1 から R2 の LAN（192.168.2.0/24）へ、トンネル経由の経路が載ったことを確かめる",
+        "インターネット側（Gi0/0）のネットワークは OSPF に入れない",
+      ],
+      links: { "Gi0/0": { hosts: ["203.0.113.2"] }, "Gi0/1": { hosts: ["192.168.1.10"] } },
+      setup(st) {
+        setIp(st, "Gi0/0", "203.0.113.1", "255.255.255.252");
+        setIp(st, "Gi0/1", "192.168.1.1", "255.255.255.0");
+        st.statics.push({ net: "0.0.0.0", len: 0, nh: "203.0.113.2" });
+      },
+      devices: {
+        R2: {
+          links: { "Gi0/0": { hosts: ["198.51.100.2"] }, "Gi0/1": { hosts: ["192.168.2.10"] } },
+          setup(st) {
+            setIp(st, "Gi0/0", "198.51.100.1", "255.255.255.252");
+            setIp(st, "Gi0/1", "192.168.2.1", "255.255.255.0");
+            st.statics.push({ net: "0.0.0.0", len: 0, nh: "198.51.100.2" });
+          },
+        },
+      },
+      conns: [],
+      checks: [
+        ["R1 の Tunnel0 が up", (st) => !!st.ifs.Tu0 && linkUp(st, "Tu0")],
+        ["R1 と R2 がトンネル越しに OSPF で隣接（FULL）", (st) => ospfAdj(st).some((n) => n.k === "Tu0" && n.full)],
+        ["R1 から 192.168.2.0/24 へ、トンネル経由の経路がある", (st) => rib(st).some((r) => r.net === "192.168.2.0" && r.len === 24 && r.via && r.via.some((v) => v.ifk === "Tu0"))],
+        ["R2 から 192.168.1.0/24 へ、トンネル経由の経路がある", (st) => { const r2 = st.world.devs.R2; return rib(r2).some((r) => r.net === "192.168.1.0" && r.len === 24 && r.via && r.via.some((v) => v.ifk === "Tu0")); }],
+        ["トンネルの宛先へは、インターネット側の道で行く（再帰ルーティングになっていない）", (st) => { const r = lookup(st, "198.51.100.1"); return !!r && r.code === "S" && linkUp(st, "Tu0"); }],
+      ],
+      hint:
+        "<p>トンネルは <code>interface Tunnel0</code> で作り、<code>ip address</code>・<code>tunnel source Gi0/0</code>・<code>tunnel destination 相手のアドレス</code>。<strong>両端で</strong>宛先と送信元が互いに合っていること。<br>OSPF は <code>network 10.0.0.0 0.0.0.3 area 0</code> のように、<strong>トンネルと LAN だけ</strong>を入れる。<br><code>network 0.0.0.0 255.255.255.255 area 0</code> のようにインターネット側まで入れると、トンネルの宛先への経路がトンネルの中を通るようになり（<strong>再帰ルーティング</strong>）、トンネルが落ちる。</p>",
+      answer: [
+        { dev: "R1", note: "トンネルと OSPF", lines: [
+          "enable",
+          "configure terminal",
+          "interface Tunnel0   ! GRE トンネルのインタフェースを作る",
+          " ip address 10.0.0.1 255.255.255.252   ! トンネルの中のアドレス",
+          " tunnel source Gi0/0   ! 自分の外側のアドレス（203.0.113.1）",
+          " tunnel destination 198.51.100.1   ! 相手（R2）の外側のアドレス",
+          "router ospf 1",
+          " router-id 1.1.1.1",
+          " network 10.0.0.0 0.0.0.3 area 0   ! トンネルで OSPF を動かす",
+          " network 192.168.1.0 0.0.0.255 area 0   ! R1 の LAN を広告",
+          " end",
+        ] },
+        { dev: "R2", note: "タブで R2 に切り替える", lines: [
+          "enable",
+          "configure terminal",
+          "interface Tunnel0",
+          " ip address 10.0.0.2 255.255.255.252",
+          " tunnel source Gi0/0   ! 自分の外側のアドレス（198.51.100.1）",
+          " tunnel destination 203.0.113.1   ! 相手（R1）の外側のアドレス",
+          "router ospf 1",
+          " router-id 2.2.2.2",
+          " network 10.0.0.0 0.0.0.3 area 0",
+          " network 192.168.2.0 0.0.0.255 area 0   ! R2 の LAN を広告",
+          " end",
+        ] },
+        { dev: "R1", note: "タブで R1 に戻って確かめる", lines: [
+          "show ip interface brief   ! Tunnel0 が up up",
+          "show ip ospf neighbor   ! 2.2.2.2 が FULL/  -（Tunnel0）",
+          "show ip route ospf   ! 192.168.2.0/24 が via 10.0.0.2（Tunnel0）",
+          "ping 192.168.2.10   ! R2 の LAN の PC に届く",
+        ] },
+      ],
+    },
+
   };
 
   // ---------------------------------------------------------------- 画面
   function prompt(st) {
     if (st.pending) return st.pending.q;
-    const m = { user: ">", priv: "#", config: "(config)#", if: st.range ? "(config-if-range)#" : "(config-if)#", vlan: "(config-vlan)#", rospf: "(config-router)#", rbgp: "(config-router)#", nacls: "(config-std-nacl)#", nacle: "(config-ext-nacl)#", line: "(config-line)#" }[st.mode];
+    const m = { user: ">", priv: "#", config: "(config)#", if: st.range ? "(config-if-range)#" : "(config-if)#", vlan: "(config-vlan)#", rospf: "(config-router)#", rbgp: "(config-router)#", nacls: "(config-std-nacl)#", nacle: "(config-ext-nacl)#", line: "(config-line)#", vrfdef: "(config-vrf)#", ipvrf: "(config-vrf)#", vrfaf: "(config-vrf-af)#" }[st.mode];
     return st.host + m;
   }
 
@@ -3297,7 +3630,7 @@
       const T = CMDS[st.dev];
       let r = matchCmd(tokens, T[mode] || []);
       // サブモードで通らないコマンドは、1つ上の設定モードで試す（IOS と同じ動き）
-      if (r.error === "invalid" && ["if", "vlan", "rospf", "rbgp", "nacls", "nacle", "line"].includes(mode)) {
+      if (r.error === "invalid" && ["if", "vlan", "rospf", "rbgp", "nacls", "nacle", "line", "vrfdef", "ipvrf", "vrfaf"].includes(mode)) {
         const r2 = matchCmd(tokens, T.config);
         if (r2.ok) { st.mode = "config"; st.ctx = null; r = r2; }
       }
