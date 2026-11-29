@@ -377,10 +377,22 @@
     if (b.costToV && b.costToV[v]) return b.costToV[v][root.name] != null ? b.costToV[v][root.name] : Infinity;
     return b.costTo && b.costTo[root.name] != null ? b.costTo[root.name] : 4;
   }
+  const bidOf = (st, v) => {
+    const mst = st.stp.mode === "mst", base = mst ? 32768 : myPrio(st, v);
+    return { name: st.host, p: base + (mst ? 0 : v), base, mac: st.mac };
+  };
+  // ルートの情報の比べ方: ルートのブリッジ ID → ルートまでのコスト → 送ってきたスイッチのブリッジ ID → ポート番号
+  function betterInfo(a, b) {
+    const r = cmpBid(a.root, b.root);
+    if (r) return r < 0;
+    if (a.cost !== b.cost) return a.cost < b.cost;
+    const n = cmpBid(a.from, b.from);
+    if (n) return n < 0;
+    return a.port < b.port;
+  }
   function stpVlan(st, v) {
     const mst = st.stp.mode === "mst", ext = mst ? 0 : v;
-    const base = mst ? 32768 : myPrio(st, v);
-    const me = { name: st.host, p: base + ext, base, mac: st.mac };
+    const me = bidOf(st, v);
     const ports = [];
     logicalPorts(st).forEach((k) => {
       if (!linkUp(st, k)) return;
@@ -390,33 +402,35 @@
       if (!carries) return;
       let nb = null;
       if (link.peer && st.bridges[link.peer]) {
+        const b = st.bridges[link.peer];
         const nbase = mst ? 32768 : peerPrio(st, link.peer, v);
-        nb = { name: link.peer, p: nbase + ext, base: nbase, mac: st.bridges[link.peer].mac };
+        nb = { name: link.peer, p: nbase + ext, base: nbase, mac: b.mac };
+        // 隣が知らせてくる「ルートとそこまでのコスト」（演習の機器ならワールドで計算した値、固定の機器なら自分がルート）
+        nb.adv = (b.advV && b.advV[v]) || { root: nb, cost: 0 };
       }
       ports.push({ k, nb, cost: portCost(ifc, k, v), prio: portPrio(ifc, v), edge: isEdge(st, k), guard: ifc.guard === "root" });
     });
     if (!ports.length) return null;
-    // ルートの候補（ルートガードのポートの先からは受け付けない）
-    let root = me;
-    ports.forEach((p) => { if (p.nb && !p.guard && cmpBid(p.nb, root) < 0) root = p.nb; });
-    const isRoot = root === me;
-    // ルートポート: ルートまでのコストの合計 → 隣の BID → ポート番号の順に小さい方
-    let rootPort = null;
-    if (!isRoot) {
-      ports.filter((p) => p.nb && !p.guard).forEach((p) => {
-        p.total = p.cost + advCost(st, p.nb, root, v);
-        const better = !rootPort || p.total < rootPort.total ||
-          (p.total === rootPort.total && (cmpBid(p.nb, rootPort.nb) < 0 || (cmpBid(p.nb, rootPort.nb) === 0 && ifNum(p.k) < ifNum(rootPort.k))));
-        if (better) rootPort = p;
-      });
-    }
-    const rootCost = rootPort ? rootPort.total : 0;
+    const offer = (p) => ({ root: p.nb.adv.root, cost: p.nb.adv.cost + p.cost, from: p.nb, port: ifNum(p.k) });
+    // ルートポート: 受け取った情報のうちいちばんよいもの（ルートガードのポートの情報は受け付けない）
+    let best = { root: me, cost: 0, from: me, port: -1 }, rootPort = null;
     ports.forEach((p) => {
-      if (p.guard && p.nb && cmpBid(p.nb, root) < 0) { p.role = "Desg"; p.sts = "BKN*"; p.inc = "ROOT_Inc"; return; }
-      if (isRoot || !p.nb) { p.role = "Desg"; p.sts = "FWD"; return; }
+      if (!p.nb || p.guard) return;
+      const o = offer(p);
+      if (betterInfo(o, best)) { best = o; rootPort = p; }
+    });
+    const isRoot = !rootPort;
+    const root = best.root, rootCost = best.cost;
+    if (rootPort) rootPort.total = rootCost;
+    const mine = { root, cost: rootCost, from: me, port: 0 };
+    ports.forEach((p) => {
+      // ルートガード: もっとよいルートの情報が来たら、そのポートを止める
+      if (p.guard && p.nb && betterInfo(offer(p), best)) { p.role = "Desg"; p.sts = "BKN*"; p.inc = "ROOT_Inc"; return; }
+      if (!p.nb) { p.role = "Desg"; p.sts = "FWD"; return; }
       if (p === rootPort) { p.role = "Root"; p.sts = "FWD"; return; }
-      const his = advCost(st, p.nb, root, v);
-      if (rootCost < his || (rootCost === his && cmpBid(me, p.nb) < 0)) { p.role = "Desg"; p.sts = "FWD"; }
+      // 指定ポート: このリンクで、自分の情報（ルート・コスト・ブリッジ ID）が隣の情報よりよければ
+      const his = { root: p.nb.adv.root, cost: p.nb.adv.cost, from: p.nb, port: 0 };
+      if (betterInfo(mine, his)) { p.role = "Desg"; p.sts = "FWD"; }
       else { p.role = "Altn"; p.sts = "BLK"; }
     });
     return { me, root, isRoot, rootPort, rootCost, ports, ext };
@@ -2017,6 +2031,7 @@
     const devs = {};
     names.forEach((n) => (devs[n] = newState(lab, n === main ? null : n)));
     const w = { main, names, devs, conns: lab.conns || [], hsrpActive: {} };
+    names.forEach((n) => (devs[n].world = w));
     syncWorld(w);
     // 最初からできている隣接などは、ログを出さずに覚えておく（エリアの不一致などは、最初のコマンドのあとに出す）
     names.forEach((n) => { afterCommand(devs[n], () => {}); devs[n].warned.clear(); });
@@ -2047,36 +2062,40 @@
     };
     w.conns.forEach(([a, pa, b, pb]) => { pair(D[a], pa, D[b], pb); pair(D[b], pb, D[a], pa); });
 
-    // 2. STP: スイッチどうしの、VLAN ごとのルートまでのコスト（出ていくポートのコストの合計の最小）
+    // 2. STP: 各スイッチが「知っているルートとそこまでのコスト」を隣に伝え合う。ルートガードのポートでは受け付けない
     const sws = w.names.filter((n) => D[n].dev === "sw");
     if (sws.length > 1) {
       const vlans = new Set();
       sws.forEach((n) => D[n].vlans.forEach((_, v) => vlans.add(v)));
       const carries = (st, k, v) => linkUp(st, k) && (opTrunk(st, k) ? allowedHas(st.ifs[k], v) && st.vlans.has(v) : (st.ifs[k].access || 1) === v);
       vlans.forEach((v) => {
-        const edges = {};
-        sws.forEach((n) => (edges[n] = []));
+        const adj = {};
+        sws.forEach((n) => (adj[n] = []));
         w.conns.forEach(([a, pa, b, pb]) => {
-          if (!edges[a] || !edges[b]) return;
-          if (!carries(D[a], pa, v) || !carries(D[b], pb, v)) return;
-          edges[a].push({ to: b, cost: portCost(D[a].ifs[pa], pa, v) });
-          edges[b].push({ to: a, cost: portCost(D[b].ifs[pb], pb, v) });
+          if (!adj[a] || !adj[b] || !carries(D[a], pa, v) || !carries(D[b], pb, v)) return;
+          adj[a].push({ to: b, cost: portCost(D[a].ifs[pa], pa, v), guard: D[a].ifs[pa].guard === "root" });
+          adj[b].push({ to: a, cost: portCost(D[b].ifs[pb], pb, v), guard: D[b].ifs[pb].guard === "root" });
         });
-        sws.forEach((src) => {
-          const dist = { [src]: 0 }, done = new Set();
-          for (;;) {
-            let u = null;
-            Object.keys(dist).forEach((x) => { if (!done.has(x) && (u === null || dist[x] < dist[u])) u = x; });
-            if (u === null) break;
-            done.add(u);
-            edges[u].forEach((e) => { if (dist[e.to] == null || dist[u] + e.cost < dist[e.to]) dist[e.to] = dist[u] + e.cost; });
-          }
-          // src が隣にいる機器から見えるよう、bridges[src].costToV[v] に入れる
+        let best = {};
+        sws.forEach((n) => (best[n] = { root: bidOf(D[n], v), cost: 0 }));
+        for (let i = 0; i < sws.length + 2; i++) {
+          const next = {};
           sws.forEach((n) => {
-            const b = D[n].bridges[src];
-            if (b && b.live) { b.costToV = b.costToV || {}; b.costToV[v] = Object.assign({}, dist); }
+            let b = { root: bidOf(D[n], v), cost: 0 };
+            adj[n].forEach((e) => {
+              if (e.guard) return;
+              const c = { root: best[e.to].root, cost: best[e.to].cost + e.cost };
+              const r = cmpBid(c.root, b.root);
+              if (r < 0 || (r === 0 && c.cost < b.cost)) b = c;
+            });
+            next[n] = b;
           });
-        });
+          best = next;
+        }
+        sws.forEach((n) => sws.forEach((m) => {
+          const br = D[n].bridges[m];
+          if (br && br.live) { br.advV = br.advV || {}; br.advV[v] = best[m]; }
+        }));
       });
     }
 
@@ -2388,14 +2407,14 @@
 
     rootguard: {
       title: "ルートガード",
-      figure: '<svg viewBox="0 0 640 230" role="img" aria-label="ディストリビューションのSW1とSW2、下流のアクセススイッチSW3。SW3が優先度0でルートを奪っている"><path class="ln" d="M215 52 H425"/><path class="ln" d="M150 81 L275 150"/><path class="ln" d="M490 81 L365 150"/><rect class="sw" x="45" y="23" width="170" height="58" rx="10"/><text class="t" x="130" y="47" text-anchor="middle">SW1</text><text class="s" x="130" y="67" text-anchor="middle">優先度 24576（本来のルート）</text><rect class="box" x="425" y="23" width="170" height="58" rx="10"/><text class="t" x="510" y="47" text-anchor="middle">SW2</text><text class="s" x="510" y="67" text-anchor="middle">優先度 28672</text><rect class="box" x="235" y="150" width="170" height="58" rx="10"/><text class="t" x="320" y="174" text-anchor="middle">SW3（アクセス）</text><text class="s" x="320" y="194" text-anchor="middle">MAC 00a1.0000.0500</text><rect class="tag" x="235" y="212" width="170" height="16" rx="4"/><text class="s" x="320" y="224" text-anchor="middle">優先度 0 に設定されてしまった</text><text class="s" x="320" y="44" text-anchor="middle">Gi1/0/23</text><text class="s" x="196" y="128" text-anchor="end">Gi1/0/24</text><text class="s" x="130" y="16" text-anchor="middle">ここを設定する</text><text class="s" x="320" y="104" text-anchor="middle">ディストリビューション（上）とアクセス（下）</text></svg>',
-      lead: "下流のアクセススイッチ SW3 が優先度 0 に設定され、VLAN 10 のルートを奪っている。SW1 にルートガードを入れて、ルートを取り戻す。",
-      facts: [["SW1", "ディストリビューション。VLAN 10 の優先度 24576（本来のルート）"], ["Gi1/0/23", "→ SW2（もう1台のディストリビューション。優先度 28672）"], ["Gi1/0/24", "→ SW3（アクセススイッチ。優先度 0 に設定されてしまった）"], ["STP", "Rapid PVST+（設定済み）"]],
+      figure: '<svg viewBox="0 0 640 230" role="img" aria-label="ディストリビューションのSW1とSW2、下流のアクセススイッチSW3。SW3が優先度0でルートを奪っている"><path class="ln" d="M215 52 H425"/><path class="ln" d="M150 81 L275 150"/><path class="ln" d="M490 81 L365 150"/><rect class="sw" x="45" y="23" width="170" height="58" rx="10"/><text class="t" x="130" y="47" text-anchor="middle">SW1</text><text class="s" x="130" y="67" text-anchor="middle">優先度 24576（本来のルート）</text><rect class="box" x="425" y="23" width="170" height="58" rx="10"/><text class="t" x="510" y="47" text-anchor="middle">SW2</text><text class="s" x="510" y="67" text-anchor="middle">優先度 28672</text><rect class="box" x="235" y="150" width="170" height="58" rx="10"/><text class="t" x="320" y="174" text-anchor="middle">SW3（アクセス）</text><text class="s" x="320" y="194" text-anchor="middle">MAC 00a1.0000.0500</text><rect class="tag" x="235" y="212" width="170" height="16" rx="4"/><text class="s" x="320" y="224" text-anchor="middle">優先度 0 に設定されてしまった</text><text class="s" x="320" y="44" text-anchor="middle">Gi1/0/23</text><text class="s" x="196" y="128" text-anchor="end">Gi1/0/24</text><text class="s" x="130" y="16" text-anchor="middle">ここを設定する</text><text class="s" x="510" y="16" text-anchor="middle">ここも設定する</text><text class="s" x="444" y="128">Gi1/0/24</text><text class="s" x="320" y="104" text-anchor="middle">ディストリビューション（上）とアクセス（下）</text></svg>',
+      lead: "下流のアクセススイッチ SW3 が優先度 0 に設定され、VLAN 10 のルートを奪っている。SW1 と SW2 の下流へのポートにルートガードを入れて、ルートを取り戻す。",
+      facts: [["SW1", "ディストリビューション。VLAN 10 の優先度 24576（本来のルート）"], ["Gi1/0/23", "→ SW2（もう1台のディストリビューション。優先度 28672）"], ["Gi1/0/24", "→ SW3（アクセススイッチ。優先度 0 に設定されてしまった）"], ["SW2", "Gi1/0/23 → SW1、Gi1/0/24 → SW3（SW3 は SW2 にもつながっている）"], ["STP", "Rapid PVST+（設定済み）"]],
       goals: [
         "show spanning-tree vlan 10 で、いまのルートを確かめる",
-        "下流（SW3）へのポートにルートガードを入れる",
-        "SW1 が VLAN 10 のルートに戻ったことを確かめる",
-        "Gi1/0/24 がルートの不整合（ROOT_Inc）で止まったことを確かめる",
+        "SW1 の下流（SW3）へのポートにルートガードを入れる",
+        "SW2 の下流（SW3）へのポートにもルートガードを入れる（タブで SW2 に切り替える）",
+        "SW1 が VLAN 10 のルートに戻り、下流へのポートが ROOT_Inc で止まったことを確かめる",
       ],
       mac: "00a1.0000.0300",
       devices: {
@@ -2411,13 +2430,14 @@
         st.stp.prio[10] = 24576;
       },
       checks: [
-        ["Gi1/0/24 にルートガード", (st) => st.ifs["Gi1/0/24"].guard === "root"],
-        ["Gi1/0/23（SW2 へ）にはルートガードを入れていない", (st) => st.ifs["Gi1/0/23"].guard !== "root"],
+        ["SW1 の Gi1/0/24 にルートガード", (st) => st.ifs["Gi1/0/24"].guard === "root"],
+        ["SW2 の Gi1/0/24（SW3 へ）にルートガード", (st) => st.world.devs.SW2.ifs["Gi1/0/24"].guard === "root"],
+        ["ディストリビューション同士のリンク（Gi1/0/23）には入れていない", (st) => st.ifs["Gi1/0/23"].guard !== "root" && st.world.devs.SW2.ifs["Gi1/0/23"].guard !== "root"],
         ["SW1 が VLAN 10 のルート", (st) => { const x = stpVlan(st, 10); return !!x && x.isRoot; }],
-        ["Gi1/0/24 が ROOT_Inc で止まっている", (st) => { const x = stpVlan(st, 10); return !!x && x.ports.some((p) => p.k === "Gi1/0/24" && p.inc); }],
+        ["SW1 の Gi1/0/24 が ROOT_Inc で止まっている", (st) => { const x = stpVlan(st, 10); return !!x && x.ports.some((p) => p.k === "Gi1/0/24" && p.inc); }],
       ],
       hint:
-        "<p>ルートガードは、<strong>その先にルートが来てはいけない</strong>ポート（下流へのポート）に入れる：<code>spanning-tree guard root</code>。<br>もう1台のディストリビューション（Gi1/0/23）に入れると、本来のルートを受け付けられなくなる。<br>止まったポートは、強い BPDU が来なくなれば自動で戻る（err-disabled にはならない）。</p>",
+        "<p>ルートガードは、<strong>その先にルートが来てはいけない</strong>ポート（下流へのポート）に入れる：<code>spanning-tree guard root</code>。<br>SW1 だけに入れても、SW3 の強い BPDU は <strong>SW2 を経由して</strong> SW1 の Gi1/0/23 に届いてしまう。<strong>下流へのポートは全部</strong>（SW2 の Gi1/0/24 も）守る。<br>ディストリビューション同士のリンク（Gi1/0/23）に入れると、本来のルートの情報まで受け付けなくなる。<br>止まったポートは、強い BPDU が来なくなれば自動で戻る（err-disabled にはならない）。</p>",
       answer: [
         "enable",
         "show spanning-tree vlan 10   ! Root が SW3（優先度 0）、Gi1/0/24 が Root",
@@ -2425,6 +2445,14 @@
         "interface Gi1/0/24",
         " spanning-tree guard root   ! 下流からのルートを受け付けない",
         " end",
+        "show spanning-tree vlan 10   ! まだ SW2 経由で SW3 がルートのまま（Gi1/0/23 が Root）",
+        "! ここで SW2 のタブに切り替える",
+        "enable",
+        "configure terminal",
+        "interface Gi1/0/24",
+        " spanning-tree guard root   ! SW2 の下流（SW3 へ）も守る",
+        " end",
+        "! SW1 のタブに戻る",
         "show spanning-tree vlan 10   ! This bridge is the root、Gi1/0/24 は BKN* ROOT_Inc",
         "show spanning-tree inconsistentports   ! Root Inconsistent",
       ],
