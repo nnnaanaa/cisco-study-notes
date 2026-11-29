@@ -258,32 +258,33 @@
     return L2KEYS.every((k) => JSON.stringify(a[k]) === JSON.stringify(b[k]));
   }
 
-  function newState(lab) {
-    const router = lab.device === "router";
+  function newState(lab, name) {
+    const def = name ? lab.devices[name] : lab;
+    const router = (def.device || lab.device) === "router";
     const st = {
       dev: router ? "rt" : "sw",
-      host: lab.host || (router ? "R1" : "SW1"),
+      host: name || lab.host || (router ? "R1" : "SW1"),
       mode: "user",
       ctx: null,
       vlans: new Map([[1, "default"]]),
       ifs: {},
       stp: { mode: "pvst", prio: {} },
-      mac: lab.mac || "00a1.0000.0300",
-      links: lab.links || {},
-      bridges: lab.bridges || {},
+      mac: def.mac || "00a1.0000.0300",
+      baseLinks: def.links || {}, // 固定の隣（PC・ISP・サーバなど）
+      baseBridges: def.bridges || {},
+      links: Object.assign({}, def.links || {}),
+      bridges: Object.assign({}, def.bridges || {}),
       warned: new Set(),
       ospf: null, bgp: null, routeTimes: {}, adjUp: new Set(), bgpUp: new Set(), pending: null,
-      acls: {}, natStatic: [], natDynamic: [], pools: {}, ntp: [], hsrpMem: {}, ntpServers: lab.ntpServers || {}, natDest: lab.natDest || null,
+      acls: {}, natStatic: [], natDynamic: [], pools: {}, ntp: [], hsrpMem: {}, ntpServers: def.ntpServers || {}, natDest: def.natDest || null,
     };
     if (router) {
       // ルータのポートは、最初は shutdown（IOS と同じ）
-      (lab.ports || ["Gi0/0", "Gi0/1", "Gi0/2"]).forEach((k) => { st.ifs[k] = newIf(); st.ifs[k].shut = true; });
+      (def.ports || ["Gi0/0", "Gi0/1", "Gi0/2"]).forEach((k) => { st.ifs[k] = newIf(); st.ifs[k].shut = true; });
     } else {
       for (let i = 1; i <= PORTS; i++) st.ifs["Gi1/0/" + i] = newIf();
     }
-    if (lab.setup) lab.setup(st);
-    // 最初からできている隣接は、ログを出さずに覚えておく
-    if (router) { routerLogs(st, () => {}); st.warned.clear(); }
+    if (def.setup) def.setup(st);
     return st;
   }
 
@@ -358,9 +359,10 @@
   const isEdge = (st, k) => portfastOn(st, k) && !opTrunk(st, k);
   const bpduguardOn = (st, k) => { const c = st.ifs[k]; return c.bpduguard === true || (c.bpduguard == null && !!st.stp.bpduguardDefault && portfastOn(st, k)); };
   // 隣のスイッチが「ルートまでこのコストで行ける」と知らせてくる値
-  function advCost(st, nb, root) {
+  function advCost(st, nb, root, v) {
     if (nb.name === root.name) return 0;
     const b = st.bridges[nb.name] || {};
+    if (b.costToV && b.costToV[v]) return b.costToV[v][root.name] != null ? b.costToV[v][root.name] : Infinity;
     return b.costTo && b.costTo[root.name] != null ? b.costTo[root.name] : 4;
   }
   function stpVlan(st, v) {
@@ -390,7 +392,7 @@
     let rootPort = null;
     if (!isRoot) {
       ports.filter((p) => p.nb && !p.guard).forEach((p) => {
-        p.total = p.cost + advCost(st, p.nb, root);
+        p.total = p.cost + advCost(st, p.nb, root, v);
         const better = !rootPort || p.total < rootPort.total ||
           (p.total === rootPort.total && (cmpBid(p.nb, rootPort.nb) < 0 || (cmpBid(p.nb, rootPort.nb) === 0 && ifNum(p.k) < ifNum(rootPort.k))));
         if (better) rootPort = p;
@@ -401,7 +403,7 @@
       if (p.guard && p.nb && cmpBid(p.nb, root) < 0) { p.role = "Desg"; p.sts = "BKN*"; p.inc = "ROOT_Inc"; return; }
       if (isRoot || !p.nb) { p.role = "Desg"; p.sts = "FWD"; return; }
       if (p === rootPort) { p.role = "Root"; p.sts = "FWD"; return; }
-      const his = advCost(st, p.nb, root);
+      const his = advCost(st, p.nb, root, v);
       if (rootCost < his || (rootCost === his && cmpBid(me, p.nb) < 0)) { p.role = "Desg"; p.sts = "FWD"; }
       else { p.role = "Altn"; p.sts = "BLK"; }
     });
@@ -778,6 +780,7 @@
       const c = k && st.ifs[k];
       let state = "Established", why = null;
       if (!link || !linkUp(st, k) || !c.ip || !inNet(ip, netOf(c.ip.addr, ifLen(c)), ifLen(c))) state = "Active"; // 相手に届かない
+      else if (link.expectAs == null) state = "Active";
       else if (nb.remoteAs !== link.as) { state = "Idle"; why = "sent"; } // 相手の AS 番号の書き間違い
       else if (st.bgp.asn !== link.expectAs) { state = "Idle"; why = "recv"; } // 自分の AS 番号が相手の設定と違う
       else if (link.expectIp && link.expectIp !== c.ip.addr) state = "Active";
@@ -1205,6 +1208,7 @@
         let state;
         if (!linkUp(st, k) || !c.ip || !vip) state = "Init";
         else if (!peer) state = "Active";
+        else if (peer.forced) state = peer.forced;
         else {
           const hisPrio = peer.prio != null ? peer.prio : 100;
           const mineBetter = prio > hisPrio || (prio === hisPrio && ip2n(c.ip.addr) > ip2n(peer.ip));
@@ -1727,6 +1731,156 @@
     });
   }
 
+
+  // ---------------------------------------------------------------- 複数の機器（ワールド）
+  // 演習の中の機器（lab.devices）を、メインの機器と同じように動かす。
+  // 機器どうしのつながり（lab.conns）から、各機器の「隣の様子」（links・bridges）を、隣の設定をもとに毎回作り直す。
+  function newWorld(lab) {
+    const main = lab.host || (lab.device === "router" ? "R1" : "SW1");
+    const names = [main].concat(Object.keys(lab.devices || {}));
+    const devs = {};
+    names.forEach((n) => (devs[n] = newState(lab, n === main ? null : n)));
+    const w = { main, names, devs, conns: lab.conns || [], hsrpActive: {} };
+    syncWorld(w);
+    // 最初からできている隣接などは、ログを出さずに覚えておく（エリアの不一致などは、最初のコマンドのあとに出す）
+    names.forEach((n) => { afterCommand(devs[n], () => {}); devs[n].warned.clear(); });
+    syncWorld(w);
+    return w;
+  }
+
+  function syncWorld(w) {
+    const D = w.devs;
+    Object.values(D).forEach((st) => {
+      st.links = {};
+      Object.keys(st.baseLinks).forEach((k) => (st.links[k] = Object.assign({}, st.baseLinks[k])));
+      st.bridges = Object.assign({}, st.baseBridges);
+    });
+    // 1. つながっている相手のポートの設定を、こちらから見た「隣の様子」にする
+    const pair = (me, p, peer, q) => {
+      const pc = peer.ifs[q];
+      if (!pc || pc.shut || pc.errdis || (me.ifs[p] && (me.ifs[p].shut || me.ifs[p].errdis))) { if (!me.baseLinks[p]) delete me.links[p]; return; }
+      const L = (me.links[p] = Object.assign(me.links[p] || {}, { peer: peer.host, peerIf: q, live: true }));
+      if (pc.ip) L.ip = pc.ip.addr;
+      if (peer.dev === "sw") {
+        L.mode = pc.mode || "dynamic auto";
+        L.nonego = !!pc.nonego;
+        L.native = pc.native;
+        L.chan = pc.group ? pc.gmode : null;
+        me.bridges[peer.host] = { mac: peer.mac, prio: Object.assign({}, peer.stp.prio), live: true };
+      }
+    };
+    w.conns.forEach(([a, pa, b, pb]) => { pair(D[a], pa, D[b], pb); pair(D[b], pb, D[a], pa); });
+
+    // 2. STP: スイッチどうしの、VLAN ごとのルートまでのコスト（出ていくポートのコストの合計の最小）
+    const sws = w.names.filter((n) => D[n].dev === "sw");
+    if (sws.length > 1) {
+      const vlans = new Set();
+      sws.forEach((n) => D[n].vlans.forEach((_, v) => vlans.add(v)));
+      const carries = (st, k, v) => linkUp(st, k) && (opTrunk(st, k) ? allowedHas(st.ifs[k], v) && st.vlans.has(v) : (st.ifs[k].access || 1) === v);
+      vlans.forEach((v) => {
+        const edges = {};
+        sws.forEach((n) => (edges[n] = []));
+        w.conns.forEach(([a, pa, b, pb]) => {
+          if (!edges[a] || !edges[b]) return;
+          if (!carries(D[a], pa, v) || !carries(D[b], pb, v)) return;
+          edges[a].push({ to: b, cost: portCost(D[a].ifs[pa], pa, v) });
+          edges[b].push({ to: a, cost: portCost(D[b].ifs[pb], pb, v) });
+        });
+        sws.forEach((src) => {
+          const dist = { [src]: 0 }, done = new Set();
+          for (;;) {
+            let u = null;
+            Object.keys(dist).forEach((x) => { if (!done.has(x) && (u === null || dist[x] < dist[u])) u = x; });
+            if (u === null) break;
+            done.add(u);
+            edges[u].forEach((e) => { if (dist[e.to] == null || dist[u] + e.cost < dist[e.to]) dist[e.to] = dist[u] + e.cost; });
+          }
+          // src が隣にいる機器から見えるよう、bridges[src].costToV[v] に入れる
+          sws.forEach((n) => {
+            const b = D[n].bridges[src];
+            if (b && b.live) { b.costToV = b.costToV || {}; b.costToV[v] = Object.assign({}, dist); }
+          });
+        });
+      });
+    }
+
+    // 3. OSPF: 隣が hello を出しているリンクに、隣のルータの情報と経路を載せる（経路は数回まわして遠くまで伝える）
+    const rts = w.names.filter((n) => D[n].dev === "rt");
+    const ospfConns = [];
+    w.conns.forEach(([a, pa, b, pb]) => {
+      if (D[a].dev !== "rt" || D[b].dev !== "rt") return;
+      ospfConns.push([a, pa, b, pb], [b, pb, a, pa]);
+    });
+    const own = (e) => (e.ospf && e.ospf.rid ? ospfIfs(e).map((k) => {
+      const c = e.ifs[k], len = k.startsWith("Lo") ? 32 : ifLen(c);
+      return { net: netOf(c.ip.addr, len), len, cost: ospfCost(e, k) };
+    }) : []);
+    const learned = {};
+    rts.forEach((n) => (learned[n] = []));
+    const setOspf = () => ospfConns.forEach(([m, p, e, q]) => {
+      const me = D[m], peer = D[e], L = me.links[p];
+      if (!L) return;
+      delete L.ospf;
+      const a = ospfArea(peer, q);
+      if (!a || isPassive(peer, q) || !peer.ospf.rid) return;
+      const c = peer.ifs[q];
+      const routes = {};
+      own(peer).concat(learned[e]).forEach((r) => { const key = r.net + "/" + r.len; if (!routes[key] || r.cost < routes[key].cost) routes[key] = r; });
+      L.ospf = { rid: peer.ospf.rid, ip: c.ip.addr, len: ifLen(c), area: a.area, hello: helloOf(c), dead: deadOf(c), prio: c.ospfPrio != null ? c.ospfPrio : 1, net: c.ospfNet, routes: Object.values(routes) };
+    });
+    setOspf();
+    for (let i = 0; i < rts.length + 1; i++) {
+      rts.forEach((n) => (learned[n] = ospfRoutes(D[n]).map((r) => ({ net: r.net, len: r.len, cost: r.metric, type: r.code }))));
+      setOspf();
+    }
+
+    // 4. HSRP: 同じ LAN の2台で、どちらが Active かを決める（先に Active の方は、preempt で優先度が高い相手が来るまで譲らない）
+    w.conns.forEach(([a, pa, b, pb]) => {
+      if (D[a].dev !== "rt" || D[b].dev !== "rt") return;
+      const A = D[a], B = D[b], ca = A.ifs[pa], cb = B.ifs[pb];
+      const groups = new Set(Object.keys(ca.standby || {}).concat(Object.keys(cb.standby || {})).map(Number));
+      groups.forEach((g) => {
+        const info = (st, c, k) => {
+          const s = c.standby && c.standby[g];
+          if (!s || !c.ip || !linkUp(st, k)) return null;
+          return { name: st.host, ip: c.ip.addr, prio: s.prio != null ? s.prio : 100, preempt: !!s.preempt, vip: s.ip, ver: c.hsrpVersion || 1 };
+        };
+        let x = info(A, ca, pa), y = info(B, cb, pb);
+        if (x && y && x.ver !== y.ver) { y = null; x = null; } // バージョンが違うと互いに見えない（それぞれ Active）
+        const key = [a, pa, b, pb, g].join("|");
+        const better = (p, q) => p.prio > q.prio || (p.prio === q.prio && ip2n(p.ip) > ip2n(q.ip));
+        let cur = w.hsrpActive[key];
+        const live = [x, y].filter(Boolean);
+        if (!live.some((z) => z.name === cur)) cur = null;
+        if (!cur) cur = live.length === 2 ? (better(x, y) ? x.name : y.name) : live.length ? live[0].name : null;
+        else if (live.length === 2) {
+          const now = live.find((z) => z.name === cur), other = live.find((z) => z.name !== cur);
+          if (other.preempt && other.prio > now.prio) cur = other.name;
+        }
+        w.hsrpActive[key] = cur;
+        const put = (st, k, me, him) => {
+          if (!st.links[k] || !me || !him) return;
+          st.links[k].hsrp = { group: g, vip: him.vip || me.vip, ip: him.ip, prio: him.prio, preempt: him.preempt, version: him.ver, forced: cur === me.name ? "Active" : "Standby" };
+        };
+        put(A, pa, x, y);
+        put(B, pb, y, x);
+      });
+    });
+  }
+
+
+  // 演習の機器の初期設定に使う小さな関数
+  function swInit(st, vlans, trunks) {
+    Object.entries(vlans).forEach(([v, n]) => st.vlans.set(+v, n));
+    trunks.forEach((k) => (st.ifs[k].mode = "trunk"));
+    st.stp.mode = "rapid-pvst";
+  }
+  function ospfInit(st, rid, passive) {
+    st.ospf = newOspf(st, 1);
+    st.ospf.cfgRid = st.ospf.rid = rid;
+    st.ospf.networks.push({ addr: "0.0.0.0", wild: "255.255.255.255", area: "0" });
+    (passive || []).forEach((k) => st.ospf.passive.push(k));
+  }
   // ---------------------------------------------------------------- 演習
   const has = (arr, list) => arr != null && arr.length === list.length && list.every((v) => arr.includes(v));
 
@@ -1743,8 +1897,16 @@
         "トランクで運ぶ VLAN を 10・20・99 だけにする",
         "DTP を止める",
       ],
-      links: { "Gi1/0/24": { peer: "SW2", peerIf: "Gi1/0/24", mode: "trunk", nonego: true, native: 99 } },
-      bridges: { SW2: { mac: "00a1.0000.0100" } },
+      devices: {
+        SW2: {
+          mac: "00a1.0000.0100",
+          setup(st) {
+            swInit(st, { 10: "SALES", 20: "DEV", 99: "NATIVE" }, ["Gi1/0/24"]);
+            Object.assign(st.ifs["Gi1/0/24"], { native: 99, allowed: [10, 20, 99], nonego: true });
+          },
+        },
+      },
+      conns: [["SW1", "Gi1/0/24", "SW2", "Gi1/0/24"]],
       setup(st) {
         st.vlans.set(10, "SALES");
         st.vlans.set(20, "DEV");
@@ -1784,11 +1946,18 @@
         "Port-channel1 をトランクに固定する",
         "トランクで運ぶ VLAN を 10・20 だけにする",
       ],
-      links: {
-        "Gi1/0/1": { peer: "SW2", peerIf: "Gi1/0/1", mode: "trunk", chan: "passive" },
-        "Gi1/0/2": { peer: "SW2", peerIf: "Gi1/0/2", mode: "trunk", chan: "passive" },
+      devices: {
+        SW2: {
+          mac: "00a1.0000.0100",
+          setup(st) {
+            swInit(st, { 10: "SALES", 20: "DEV" }, []);
+            st.ifs.Po1 = newIf();
+            Object.assign(st.ifs.Po1, { mode: "trunk", allowed: [10, 20] });
+            ["Gi1/0/1", "Gi1/0/2"].forEach((k) => Object.assign(st.ifs[k], { mode: "trunk", allowed: [10, 20], group: 1, gmode: "passive" }));
+          },
+        },
       },
-      bridges: { SW2: { mac: "00a1.0000.0100" } },
+      conns: [["SW1", "Gi1/0/1", "SW2", "Gi1/0/1"], ["SW1", "Gi1/0/2", "SW2", "Gi1/0/2"]],
       setup(st) {
         st.vlans.set(10, "SALES");
         st.vlans.set(20, "DEV");
@@ -1826,11 +1995,11 @@
         "VLAN 20 では SW1 を予備のルート（root secondary）にする",
       ],
       mac: "00a1.0000.0300",
-      links: {
-        "Gi1/0/23": { peer: "SW2", peerIf: "Gi1/0/23", mode: "trunk" },
-        "Gi1/0/24": { peer: "SW3", peerIf: "Gi1/0/23", mode: "trunk" },
+      devices: {
+        SW2: { mac: "00a1.0000.0100", setup(st) { swInit(st, { 10: "SALES", 20: "DEV" }, ["Gi1/0/23", "Gi1/0/24"]); st.stp.prio[20] = 24576; } },
+        SW3: { mac: "00a1.0000.0200", setup(st) { swInit(st, { 10: "SALES", 20: "DEV" }, ["Gi1/0/23", "Gi1/0/24"]); } },
       },
-      bridges: { SW2: { mac: "00a1.0000.0100", prio: { 20: 24576 } }, SW3: { mac: "00a1.0000.0200" } },
+      conns: [["SW1", "Gi1/0/23", "SW2", "Gi1/0/23"], ["SW1", "Gi1/0/24", "SW3", "Gi1/0/23"], ["SW2", "Gi1/0/24", "SW3", "Gi1/0/24"]],
       setup(st) {
         st.vlans.set(10, "SALES");
         st.vlans.set(20, "DEV");
@@ -1868,11 +2037,11 @@
         "ルートブリッジ（優先度）は変えない",
       ],
       mac: "00a1.0000.0300",
-      links: {
-        "Gi1/0/23": { peer: "SW2", peerIf: "Gi1/0/23", mode: "trunk" },
-        "Gi1/0/24": { peer: "SW3", peerIf: "Gi1/0/23", mode: "trunk" },
+      devices: {
+        SW2: { mac: "00a1.0000.0100", setup(st) { swInit(st, { 10: "SALES", 20: "DEV" }, ["Gi1/0/23", "Gi1/0/24"]); } },
+        SW3: { mac: "00a1.0000.0200", setup(st) { swInit(st, { 10: "SALES", 20: "DEV" }, ["Gi1/0/23", "Gi1/0/24"]); } },
       },
-      bridges: { SW2: { mac: "00a1.0000.0100" }, SW3: { mac: "00a1.0000.0200", costTo: { SW2: 4 } } },
+      conns: [["SW1", "Gi1/0/23", "SW2", "Gi1/0/23"], ["SW1", "Gi1/0/24", "SW3", "Gi1/0/23"], ["SW2", "Gi1/0/24", "SW3", "Gi1/0/24"]],
       setup(st) {
         st.vlans.set(10, "SALES");
         st.vlans.set(20, "DEV");
@@ -1953,14 +2122,11 @@
         "Gi1/0/24 がルートの不整合（ROOT_Inc）で止まったことを確かめる",
       ],
       mac: "00a1.0000.0300",
-      links: {
-        "Gi1/0/23": { peer: "SW2", peerIf: "Gi1/0/23", mode: "trunk" },
-        "Gi1/0/24": { peer: "SW3", peerIf: "Gi1/0/1", mode: "trunk" },
+      devices: {
+        SW2: { mac: "00a1.0000.0100", setup(st) { swInit(st, { 10: "SALES" }, ["Gi1/0/23", "Gi1/0/24"]); st.stp.prio[10] = 28672; } },
+        SW3: { mac: "00a1.0000.0500", setup(st) { swInit(st, { 10: "SALES" }, ["Gi1/0/1", "Gi1/0/2"]); st.stp.prio[10] = 0; } },
       },
-      bridges: {
-        SW2: { mac: "00a1.0000.0100", prio: { 10: 28672 }, costTo: { SW3: 4, SW1: 4 } },
-        SW3: { mac: "00a1.0000.0500", prio: { 10: 0 }, costTo: { SW1: 4, SW2: 4 } },
-      },
+      conns: [["SW1", "Gi1/0/23", "SW2", "Gi1/0/23"], ["SW1", "Gi1/0/24", "SW3", "Gi1/0/1"], ["SW2", "Gi1/0/24", "SW3", "Gi1/0/2"]],
       setup(st) {
         st.vlans.set(10, "SALES");
         st.ifs["Gi1/0/23"].mode = "trunk";
@@ -2001,10 +2167,19 @@
         "LAN 側の Gi0/1 には hello を送らないようにする（passive-interface）",
         "R2 と隣接ができ（FULL）、2.2.2.2 と 192.168.2.0/24 への経路が載ったことを確かめる",
       ],
-      links: {
-        "Gi0/0": { ospf: { rid: "2.2.2.2", ip: "10.0.12.2", area: "0", routes: [{ net: "2.2.2.2", len: 32, cost: 1 }, { net: "192.168.2.0", len: 24, cost: 1 }] } },
-        "Gi0/1": { lan: true, hosts: ["192.168.1.10"] },
+      links: { "Gi0/1": { lan: true, hosts: ["192.168.1.10"] } },
+      devices: {
+        R2: {
+          links: { "Gi0/1": { lan: true, hosts: ["192.168.2.10"] } },
+          setup(st) {
+            setIp(st, "Gi0/0", "10.0.12.2", "255.255.255.252");
+            setIp(st, "Gi0/1", "192.168.2.1", "255.255.255.0");
+            setIp(st, "Lo0", "2.2.2.2", "255.255.255.255");
+            ospfInit(st, "2.2.2.2", ["Gi0/1"]);
+          },
+        },
       },
+      conns: [["R1", "Gi0/0", "R2", "Gi0/0"]],
       setup(st) {
         setIp(st, "Gi0/0", "10.0.12.1", "255.255.255.252");
         setIp(st, "Gi0/1", "192.168.1.1", "255.255.255.0");
@@ -2045,10 +2220,15 @@
         "R3 経由は予備にしたい。Gi0/1 のコストを上げて、R2 経由の1本だけが使われるようにする",
         "R3 との隣接は切らない",
       ],
-      links: {
-        "Gi0/0": { ospf: { rid: "2.2.2.2", ip: "10.0.12.2", area: "0", routes: [{ net: "2.2.2.2", len: 32, cost: 1 }, { net: "10.4.4.0", len: 24, cost: 2 }] } },
-        "Gi0/1": { ospf: { rid: "3.3.3.3", ip: "10.0.13.2", area: "0", routes: [{ net: "3.3.3.3", len: 32, cost: 1 }, { net: "10.4.4.0", len: 24, cost: 2 }] } },
+      devices: {
+        R2: { setup(st) { setIp(st, "Gi0/0", "10.0.12.2", "255.255.255.252"); setIp(st, "Gi0/1", "10.0.24.1", "255.255.255.252"); setIp(st, "Lo0", "2.2.2.2", "255.255.255.255"); ospfInit(st, "2.2.2.2"); } },
+        R3: { setup(st) { setIp(st, "Gi0/0", "10.0.13.2", "255.255.255.252"); setIp(st, "Gi0/1", "10.0.34.1", "255.255.255.252"); setIp(st, "Lo0", "3.3.3.3", "255.255.255.255"); ospfInit(st, "3.3.3.3"); } },
+        R4: {
+          links: { "Gi0/2": { lan: true, hosts: ["10.4.4.10"] } },
+          setup(st) { setIp(st, "Gi0/0", "10.0.24.2", "255.255.255.252"); setIp(st, "Gi0/1", "10.0.34.2", "255.255.255.252"); setIp(st, "Gi0/2", "10.4.4.1", "255.255.255.0"); setIp(st, "Lo0", "4.4.4.4", "255.255.255.255"); ospfInit(st, "4.4.4.4", ["Gi0/2"]); },
+        },
       },
+      conns: [["R1", "Gi0/0", "R2", "Gi0/0"], ["R1", "Gi0/1", "R3", "Gi0/0"], ["R2", "Gi0/1", "R4", "Gi0/0"], ["R3", "Gi0/1", "R4", "Gi0/1"]],
       setup(st) {
         setIp(st, "Gi0/0", "10.0.12.1", "255.255.255.252");
         setIp(st, "Gi0/1", "10.0.13.1", "255.255.255.252");
@@ -2087,9 +2267,18 @@
         "直して、R3 と FULL になる",
         "3.3.3.3/32 への経路が載ったことを確かめる",
       ],
-      links: {
-        "Gi0/0": { ospf: { rid: "3.3.3.3", ip: "10.0.13.2", area: "0", routes: [{ net: "3.3.3.3", len: 32, cost: 1 }, { net: "192.168.3.0", len: 24, cost: 1 }] } },
+      devices: {
+        R3: {
+          links: { "Gi0/1": { lan: true, hosts: ["192.168.3.10"] } },
+          setup(st) {
+            setIp(st, "Gi0/0", "10.0.13.2", "255.255.255.252");
+            setIp(st, "Gi0/1", "192.168.3.1", "255.255.255.0");
+            setIp(st, "Lo0", "3.3.3.3", "255.255.255.255");
+            ospfInit(st, "3.3.3.3", ["Gi0/1"]);
+          },
+        },
       },
+      conns: [["R1", "Gi0/0", "R3", "Gi0/0"]],
       setup(st) {
         setIp(st, "Gi0/0", "10.0.13.1", "255.255.255.252");
         setIp(st, "Lo0", "1.1.1.1", "255.255.255.255");
@@ -2177,8 +2366,19 @@
       ],
       links: {
         "Gi0/0": { hosts: ["10.0.0.2"] },
-        "Gi0/1": { hosts: ["192.168.1.10", "192.168.1.11"], hsrp: { group: 1, vip: "192.168.1.1", ip: "192.168.1.3", prio: 100, preempt: false } },
+        "Gi0/1": { hosts: ["192.168.1.10", "192.168.1.11"] },
       },
+      devices: {
+        R2: {
+          links: { "Gi0/0": { hosts: ["10.0.0.6"] }, "Gi0/1": { hosts: ["192.168.1.10", "192.168.1.11"] } },
+          setup(st) {
+            setIp(st, "Gi0/0", "10.0.0.5", "255.255.255.252");
+            setIp(st, "Gi0/1", "192.168.1.3", "255.255.255.0");
+            st.ifs["Gi0/1"].standby[1] = { ip: "192.168.1.1" };
+          },
+        },
+      },
+      conns: [["R1", "Gi0/1", "R2", "Gi0/1"]],
       setup(st) {
         setIp(st, "Gi0/0", "10.0.0.1", "255.255.255.252");
         setIp(st, "Gi0/1", "192.168.1.2", "255.255.255.0");
@@ -2300,13 +2500,16 @@
     const task = el("div", "lab-task", '<p class="lab-lead">' + nw(esc(lab.lead)) + "</p>" + fig + facts +
       '<div class="lab-sub">やること</div><ol>' + lab.goals.map((g) => "<li>" + nw(esc(g)) + "</li>").join("") + "</ol>");
     const term = el("div", "term lab-term");
-    const bar = el("div", "term-bar", "<span></span><span></span><span></span><b>" + esc(lab.host || (lab.device === "router" ? "R1" : "SW1")) + " — コンソール</b>");
+    const bar = el("div", "term-bar", "<span></span><span></span><span></span>");
+    const devTabs = el("div", "lab-devs");
+    const barTitle = el("b", "", "");
+    bar.append(devTabs, barTitle);
     const bMax = el("button", "lab-max", "大きく表示");
     bMax.type = "button";
     bar.appendChild(bMax);
     term.appendChild(bar);
     const screen = el("div", "lab-screen");
-    const out = el("div", "lab-out");
+    let out = el("div", "lab-out");
     const line = el("div", "lab-line");
     const pr = el("span", "lab-prompt");
     const input = el("input", "lab-in");
@@ -2347,7 +2550,38 @@
     split.title = "ドラッグで幅を変える（ダブルクリックで元に戻す）";
     box.append(side, split, term);
 
-    let st, hist = [], hi = 0;
+    let world, st, cur, hist = [], hi = 0;
+    const views = {};
+    function printTo(n, text, cls) {
+      const d = el("div", cls || "");
+      d.textContent = text === "" ? "\u00a0" : text;
+      views[n].out.appendChild(d);
+    }
+    // 機器を切り替える（画面・入力の履歴・書きかけの入力は機器ごと）
+    function switchTo(n, quiet) {
+      if (cur && views[cur]) Object.assign(views[cur], { hist, hi, draft: input.value });
+      cur = n;
+      st = world.devs[n];
+      out = views[n].out;
+      hist = views[n].hist;
+      hi = views[n].hi;
+      world.names.forEach((x) => (views[x].out.hidden = x !== n));
+      input.value = quiet ? "" : views[n].draft || "";
+      [...devTabs.children].forEach((b) => b.classList.toggle("on", b.dataset.dev === n));
+      barTitle.textContent = world.names.length > 1 ? "コンソール" : n + " — コンソール";
+      refresh();
+      scroll();
+    }
+    // コマンドのあと: 隣の様子を作り直し、すべての機器のログをそれぞれの画面に出す
+    function afterAll(curLogs) {
+      syncWorld(world);
+      world.names.forEach((n) => {
+        const logs = n === cur ? curLogs : [];
+        afterCommand(world.devs[n], (m) => logs.push(m));
+        logs.forEach((m) => printTo(n, m, "lab-log"));
+      });
+      syncWorld(world);
+    }
 
     function print(text, cls) {
       const d = el("div", cls || "");
@@ -2364,11 +2598,28 @@
     function refresh() { pr.textContent = prompt(st); }
 
     function reset() {
-      st = newState(lab);
-      out.innerHTML = "";
-      print("! ? で次に打てる候補、Tab で補完、↑↓ で前に打ったコマンド。右クリックか Ctrl+V で貼り付け。省略形（conf t、" + (st.dev === "rt" ? "int g0/0、sh ip ro" : "int g1/0/24") + "、sh run）も使える", "lab-muted");
-      print("");
-      refresh();
+      world = newWorld(lab);
+      cur = null;
+      screen.querySelectorAll(".lab-out").forEach((e) => e.remove());
+      devTabs.innerHTML = "";
+      world.names.forEach((n) => {
+        const o = el("div", "lab-out");
+        screen.insertBefore(o, line);
+        views[n] = { out: o, hist: [], hi: 0, draft: "" };
+        if (world.names.length > 1) {
+          const b = el("button", "", esc(n));
+          b.type = "button";
+          b.dataset.dev = n;
+          b.title = n + " のコンソールに切り替える";
+          b.addEventListener("click", (e) => { e.stopPropagation(); switchTo(n); input.focus({ preventScroll: true }); });
+          devTabs.appendChild(b);
+        }
+        const d = world.devs[n];
+        printTo(n, "! ? で次に打てる候補、Tab で補完、↑↓ で前に打ったコマンド。右クリックか Ctrl+V で貼り付け。省略形（conf t、" + (d.dev === "rt" ? "int g0/0、sh ip ro" : "int g1/0/24") + "、sh run）も使える", "lab-muted");
+        if (world.names.length > 1) printTo(n, "! 上の " + world.names.join("・") + " で機器を切り替えて、それぞれ設定できる。答え合わせは " + world.main + " の状態で見る", "lab-muted");
+        printTo(n, "");
+      });
+      switchTo(world.main, true);
       result.hidden = true;
     }
 
@@ -2390,14 +2641,20 @@
       try { list = JSON.parse(localStorage.getItem(KEY) || "[]"); } catch (_) {}
       if (!Array.isArray(list) || !list.length) return;
       saved = list.slice();
-      list.forEach((x) => (x === CTRL_Z ? ctrlZ("", true) : run(String(x), true)));
+      list.forEach((x) => {
+        const [dev, cmd] = Array.isArray(x) ? x : [world.main, x]; // 以前の形（文字だけ）はメインの機器
+        if (!world.devs[dev]) return;
+        if (dev !== cur) switchTo(dev, true);
+        if (cmd === CTRL_Z) ctrlZ("", true);
+        else run(String(cmd), true);
+      });
       print("! 前回の続きから再開した（やり直すときは「最初から」）", "lab-muted");
       refresh();
       scroll();
     }
     function ctrlZ(typed, replay) {
       if (!CONFIG_MODES.includes(st.mode)) return;
-      if (!replay) save(CTRL_Z);
+      if (!replay) save([cur, CTRL_Z]);
       echo(typed + "^Z");
       const logs = [];
       endConfig({ st, log: (m) => logs.push(m) });
@@ -2419,7 +2676,7 @@
 
     function run(raw, replay) {
       curSt = st;
-      if (!replay) save(raw);
+      if (!replay) save([cur, raw]);
       echo(raw);
       // 「[no]: 」のような確認への答え
       if (st.pending) {
@@ -2427,9 +2684,7 @@
         st.pending = null;
         if (/^y(es)?$/i.test(raw.trim())) {
           p.fn();
-          const logs = [];
-          afterCommand(st, (m) => logs.push(m));
-          logs.forEach((m) => print(m, "lab-log"));
+          afterAll([]);
         }
         refresh();
         scroll();
@@ -2462,8 +2717,7 @@
       } else {
         const logs = [];
         r.cmd.run({ st, args: r.args, cmd: r.cmd, out: (lines) => lines.forEach((l) => print(l)), log: (m) => logs.push(m), confirm: (q, fn) => (st.pending = { q, fn }) });
-        afterCommand(st, (m) => logs.push(m));
-        logs.forEach((m) => print(m, "lab-log"));
+        afterAll(logs);
       }
       refresh();
       scroll();
@@ -2588,7 +2842,7 @@
     bCheck.addEventListener("click", () => {
       const rows = lab.checks.map(([label, fn]) => {
         let ok = false;
-        try { ok = !!fn(st); } catch (_) { ok = false; }
+        try { syncWorld(world); ok = !!fn(world.devs[world.main]); } catch (_) { ok = false; }
         return { label, ok };
       });
       const all = rows.every((r) => r.ok);
@@ -2713,6 +2967,6 @@
       });
     },
     // 試験用（ブラウザのコンソールから動きを確かめる）
-    _test: { LABS, newState, matchCmd, tokenize, CMDS, rib, ospfAdj, bgpPeers, hsrpGroups, natTranslations },
+    _test: { newWorld, syncWorld, LABS, newState, matchCmd, tokenize, CMDS, rib, ospfAdj, bgpPeers, hsrpGroups, natTranslations },
   };
 })();

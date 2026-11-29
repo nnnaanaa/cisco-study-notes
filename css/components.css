@@ -224,6 +224,13 @@
 .markdown-body .lab-answer { margin-top: 12px; }
 .markdown-body .lab-answer .cli-annot-wrap { margin-bottom: 0; }
 
+/* 演習の機器を切り替えるタブ（端末の上のバー） */
+.lab-devs { display: flex; flex-wrap: wrap; gap: 4px; margin-left: 8px; }
+.lab-devs:empty { display: none; }
+.lab-devs button { height: 22px; padding: 0 10px; border: 1px solid #3a3e48; border-radius: 6px; background: transparent; color: var(--term-muted); font: inherit; font-size: 0.75rem; font-weight: 700; cursor: pointer; }
+.lab-devs button:hover { color: var(--term-text); border-color: var(--term-muted); }
+.lab-devs button.on { background: var(--term-accent); border-color: var(--term-accent); color: #1b1d23; }
+
 /* ふだんは「課題 → 端末 → ボタン → 結果」の順に縦に並べる（左の欄の箱は無いものとして扱う） */
 .markdown-body .cli-lab { display: flex; flex-direction: column; }
 .lab-side { display: contents; }
