@@ -1605,7 +1605,7 @@ html.print-measure .markdown-body pre { overflow: visible; white-space: pre-wrap
 @media screen {
   /* ヘッダー: サイト名は紫の文字、検索欄は控えめに */
   .topbar { padding: 0.6rem 1.4rem; gap: 1.1rem; }
-  .brand { color: var(--accent); }
+  .brand { color: var(--accent); font-size: 1.3rem; }
   .brand:hover { color: var(--accent-hover); }
   .search-box input { background: var(--bg); border-color: transparent; }
   .search-box input:hover { border-color: var(--border); }
@@ -1688,4 +1688,10 @@ html.print-measure .markdown-body pre { overflow: visible; white-space: pre-wrap
 }
 @media screen and (max-width: 720px) {
   .topbar { gap: 0.5rem; padding: 0.55rem 0.9rem; }
+}
+@media screen and (max-width: 900px) {
+  .brand { font-size: 1.15rem; }
+}
+@media screen and (max-width: 420px) {
+  .brand { font-size: 1.05rem; }
 }
