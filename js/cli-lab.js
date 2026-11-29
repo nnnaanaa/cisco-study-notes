@@ -2339,6 +2339,80 @@
       ],
     },
 
+    "stp-build": {
+      title: "STP を一から組む（VLAN ごとの負荷分散）",
+      figure: '<svg viewBox="0 0 640 250" role="img" aria-label="ディストリビューションのSW1とSW2、アクセスのSW3。VLAN10はSW1、VLAN20はSW2をルートにする"><path class="ln" d="M215 52 H425"/><path class="ln" d="M150 81 L275 150"/><path class="ln" d="M490 81 L365 150"/><path class="ln" d="M320 208 V222"/><rect class="sw" x="45" y="23" width="170" height="58" rx="10"/><text class="t" x="130" y="47" text-anchor="middle">SW1</text><text class="s" x="130" y="67" text-anchor="middle">MAC 00a1.0000.0300</text><rect class="sw" x="425" y="23" width="170" height="58" rx="10"/><text class="t" x="510" y="47" text-anchor="middle">SW2</text><text class="s" x="510" y="67" text-anchor="middle">MAC 00a1.0000.0100</text><rect class="sw" x="235" y="150" width="170" height="58" rx="10"/><text class="t" x="320" y="174" text-anchor="middle">SW3（アクセス）</text><text class="s" x="320" y="194" text-anchor="middle">MAC 00a1.0000.0200</text><rect class="pc" x="270" y="222" width="100" height="24" rx="6"/><text class="s" x="320" y="238" text-anchor="middle">PC（VLAN 10）</text><text class="s" x="320" y="44" text-anchor="middle">Gi1/0/23 同士</text><text class="s" x="196" y="128" text-anchor="end">SW3 Gi1/0/1</text><text class="s" x="444" y="128">SW3 Gi1/0/2</text><text class="s" x="383" y="236">Gi1/0/10</text><rect class="tag" x="45" y="1" width="170" height="19" rx="5"/><text class="s" x="130" y="15" text-anchor="middle">VLAN 10 のルートにする</text><rect class="tag" x="425" y="1" width="170" height="19" rx="5"/><text class="s" x="510" y="15" text-anchor="middle">VLAN 20 のルートにする</text></svg>',
+      lead: "3台の STP を組む。VLAN 10 は SW1、VLAN 20 は SW2 をルートにして、SW3 の上りの2本のリンクを VLAN ごとに使い分ける。",
+      facts: [["つなぎ", "SW1 と SW2 は Gi1/0/23 同士。SW3 の Gi1/0/1 → SW1、Gi1/0/2 → SW2"], ["SW3 Gi1/0/10", "PC がつながっている（VLAN 10 にする）"], ["準備", "VLAN 10・20 と、スイッチ間のトランクは3台とも設定済み。STP は既定のまま（PVST+、優先度 32768）"]],
+      goals: [
+        "3台とも STP を Rapid PVST+ にする",
+        "VLAN 10 は SW1 をルート、SW2 を予備のルートにする",
+        "VLAN 20 は SW2 をルート、SW1 を予備のルートにする",
+        "SW3 の Gi1/0/10 を VLAN 10 のアクセスポートにし、PortFast と BPDU ガードを入れる",
+        "SW3 で、VLAN ごとにブロックされるポートが違うことを確かめる",
+      ],
+      mac: "00a1.0000.0300",
+      devices: {
+        SW2: { mac: "00a1.0000.0100", setup(st) { st.vlans.set(10, "SALES"); st.vlans.set(20, "DEV"); ["Gi1/0/23", "Gi1/0/24"].forEach((k) => (st.ifs[k].mode = "trunk")); } },
+        SW3: {
+          mac: "00a1.0000.0200",
+          links: { "Gi1/0/10": { hosts: ["192.168.10.11"] } },
+          setup(st) { st.vlans.set(10, "SALES"); st.vlans.set(20, "DEV"); ["Gi1/0/1", "Gi1/0/2"].forEach((k) => (st.ifs[k].mode = "trunk")); },
+        },
+      },
+      conns: [["SW1", "Gi1/0/23", "SW2", "Gi1/0/23"], ["SW1", "Gi1/0/24", "SW3", "Gi1/0/1"], ["SW2", "Gi1/0/24", "SW3", "Gi1/0/2"]],
+      setup(st) {
+        st.vlans.set(10, "SALES");
+        st.vlans.set(20, "DEV");
+        ["Gi1/0/23", "Gi1/0/24"].forEach((k) => (st.ifs[k].mode = "trunk"));
+      },
+      checks: [
+        ["3台とも Rapid PVST+", (st) => ["SW1", "SW2", "SW3"].every((n) => st.world.devs[n].stp.mode === "rapid-pvst")],
+        ["VLAN 10 のルートが SW1", (st) => { const x = stpVlan(st, 10); return !!x && x.isRoot; }],
+        ["VLAN 10 の予備のルートが SW2（SW1 より大きく、既定の 32768 より小さい）", (st) => { const a = myPrio(st, 10), b = myPrio(st.world.devs.SW2, 10); return b > a && b < 32768; }],
+        ["VLAN 20 のルートが SW2", (st) => { const x = stpVlan(st.world.devs.SW2, 20); return !!x && x.isRoot; }],
+        ["VLAN 20 の予備のルートが SW1（SW2 より大きく、既定の 32768 より小さい）", (st) => { const a = myPrio(st.world.devs.SW2, 20), b = myPrio(st, 20); return b > a && b < 32768; }],
+        ["SW3 の Gi1/0/10 が VLAN 10 のアクセスポートで、PortFast と BPDU ガードが有効", (st) => { const s3 = st.world.devs.SW3, c = s3.ifs["Gi1/0/10"]; return c.mode === "access" && c.access === 10 && portfastOn(s3, "Gi1/0/10") && bpduguardOn(s3, "Gi1/0/10"); }],
+        ["SW3 で、VLAN 10 は Gi1/0/2、VLAN 20 は Gi1/0/1 がブロックされている", (st) => {
+          const s3 = st.world.devs.SW3, alt = (v) => { const x = stpVlan(s3, v); return x ? x.ports.filter((p) => p.role === "Altn").map((p) => p.k).join(",") : ""; };
+          return alt(10) === "Gi1/0/2" && alt(20) === "Gi1/0/1";
+        }],
+      ],
+      hint:
+        "<p>端末の上のタブで SW1・SW2・SW3 を切り替えて、それぞれ設定する。<br>ルートは <code>spanning-tree vlan 10 root primary</code>、予備は <code>spanning-tree vlan 20 root secondary</code>（優先度は 24576 と 28672 になる）。<br>SW3 で <code>show spanning-tree vlan 10</code> と <code>vlan 20</code> を見比べると、ルートポート（Root）とブロックしているポート（Altn）が入れ替わっている。これで、上りの2本を VLAN ごとに使い分けられる。</p>",
+      answer: [
+        { dev: "SW1", note: "VLAN 10 のルート、VLAN 20 の予備", lines: [
+          "enable",
+          "configure terminal",
+          "spanning-tree mode rapid-pvst   ! Rapid PVST+ にする",
+          "spanning-tree vlan 10 root primary   ! VLAN 10 のルート（優先度 24576）",
+          "spanning-tree vlan 20 root secondary   ! VLAN 20 の予備（優先度 28672）",
+          "end",
+        ] },
+        { dev: "SW2", note: "タブで SW2 に切り替える。VLAN 20 のルート、VLAN 10 の予備", lines: [
+          "enable",
+          "configure terminal",
+          "spanning-tree mode rapid-pvst",
+          "spanning-tree vlan 20 root primary   ! VLAN 20 のルート",
+          "spanning-tree vlan 10 root secondary   ! VLAN 10 の予備",
+          "end",
+        ] },
+        { dev: "SW3", note: "タブで SW3 に切り替える。PC のポートと確かめ", lines: [
+          "enable",
+          "configure terminal",
+          "spanning-tree mode rapid-pvst",
+          "interface Gi1/0/10",
+          " switchport mode access   ! PC 用のアクセスポート",
+          " switchport access vlan 10",
+          " spanning-tree portfast   ! すぐ転送を始める",
+          " spanning-tree bpduguard enable   ! スイッチをつながれたら止める",
+          " end",
+          "show spanning-tree vlan 10   ! Gi1/0/1（SW1 へ）が Root、Gi1/0/2 が Altn",
+          "show spanning-tree vlan 20   ! Gi1/0/2（SW2 へ）が Root、Gi1/0/1 が Altn",
+        ] },
+      ],
+    },
+
     "stp-cost": {
       title: "ルートポートをコストで変える",
       figure: '<svg viewBox="0 0 640 240" role="img" aria-label="SW1・SW2・SW3の三角形。どのリンクもコスト4。SW2がルート"><path class="ln" d="M200 57 H440"/><path class="ln" d="M200 86 L250 150"/><path class="ln" d="M440 86 L390 150"/><text class="s" x="320" y="50" text-anchor="middle">コスト 4</text><text class="s" x="196" y="122" text-anchor="end">コスト 4</text><text class="s" x="444" y="122">コスト 4</text><rect class="tag" x="30" y="4" width="170" height="20" rx="5"/><text class="s" x="115" y="18" text-anchor="middle">ルート（VLAN 10・20）</text><rect class="box" x="30" y="28" width="170" height="58" rx="10"/><text class="t" x="115" y="52" text-anchor="middle">SW2</text><text class="s" x="115" y="72" text-anchor="middle">MAC 00a1.0000.0100</text><rect class="box" x="440" y="28" width="170" height="58" rx="10"/><text class="t" x="525" y="52" text-anchor="middle">SW3</text><text class="s" x="525" y="72" text-anchor="middle">MAC 00a1.0000.0200</text><rect class="sw" x="235" y="150" width="170" height="58" rx="10"/><text class="t" x="320" y="174" text-anchor="middle">SW1</text><text class="s" x="320" y="194" text-anchor="middle">MAC 00a1.0000.0300</text><text class="s" x="236" y="146" text-anchor="end">Gi1/0/23</text><text class="s" x="404" y="146">Gi1/0/24</text><text class="s" x="320" y="230" text-anchor="middle">ここを設定する</text></svg>',
