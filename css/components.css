@@ -71,10 +71,15 @@
 
 /* 注釈付きの設定（pre[data-cli="config"]） */
 .cli-annot-wrap { margin: 0 0 1.5em; }
-.cli-annot { border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
-.cli-annot-title { background: var(--term-bg); color: var(--term-muted); font-size: 0.75rem; font-weight: 700; letter-spacing: 0.05em; padding: 7px 14px 5px; border-bottom: 1px solid var(--term-line); }
-.cli-annot-row { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
-.cli-annot-cmd { background: var(--term-bg); color: var(--term-text); font-family: var(--mono); font-size: var(--mono-size); line-height: var(--mono-line); padding: 2px 14px; white-space: pre; overflow-x: auto; }
+/* 全部の行でコマンドの欄の幅をそろえる（行は親の列を subgrid で受け継ぐ）。幅は中身に合わせ、最大 64%。長いコマンドは折り返す */
+.cli-annot { display: grid; grid-template-columns: fit-content(64%) minmax(12em, 1fr); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.cli-annot-title { grid-column: 1 / -1; background: var(--term-bg); color: var(--term-muted); font-size: 0.75rem; font-weight: 700; letter-spacing: 0.05em; padding: 7px 14px 5px; border-bottom: 1px solid var(--term-line); }
+.cli-annot-row { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
+@supports not (grid-template-columns: subgrid) {
+  .cli-annot { display: block; }
+  .cli-annot-row { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
+}
+.cli-annot-cmd { background: var(--term-bg); color: var(--term-text); font-family: var(--mono); font-size: var(--mono-size); line-height: var(--mono-line); padding: 2px 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .cli-annot-cmd .top { color: var(--term-accent); font-weight: 600; }
 .cli-annot-cmd .sep { color: var(--term-muted); }
 .cli-annot-note { padding: 2px 14px; font-size: 0.84rem; line-height: var(--mono-line); color: var(--text); background: var(--bg-elevated); }
@@ -253,8 +258,8 @@ html.lab-open, html.lab-open body { overflow: hidden; }
 .lab-full .lab-split:hover::after, .lab-full .lab-split.drag::after { background: #fff; opacity: 1; }
 .lab-full .lab-side { display: block; overflow-y: auto; padding: 20px 22px 28px; background: var(--bg-elevated); container-type: inline-size; }
 .lab-full .lab-head { margin-bottom: 8px; }
-.lab-full .cli-annot-row { grid-template-columns: minmax(0, 1fr); }
-@container (min-width: 560px) { .lab-full .cli-annot-row { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); } }
+.lab-full .cli-annot { grid-template-columns: minmax(0, 1fr); }
+@container (min-width: 560px) { .lab-full .cli-annot { grid-template-columns: fit-content(64%) minmax(12em, 1fr); } }
 .markdown-body .lab-full .lab-term { margin: 0; border-radius: 0; display: flex; flex-direction: column; min-height: 0; }
 .lab-full .lab-screen { flex: 1; height: auto; padding: 14px 22px 18px; font-size: 0.95rem; }
 @media (max-width: 720px) {
@@ -266,7 +271,7 @@ html.lab-open, html.lab-open body { overflow: hidden; }
 }
 
 @media (max-width: 720px) {
-  .markdown-body .fig-row, .markdown-body .two, .cli-annot-row { grid-template-columns: minmax(0, 1fr); }
+  .markdown-body .fig-row, .markdown-body .two, .markdown-body .cli-annot { grid-template-columns: minmax(0, 1fr); }
   .combo-picker { grid-template-columns: minmax(0, 1fr); }
   .combo-vs { display: none; }
   .markdown-body details.step dl { grid-template-columns: minmax(0, 1fr); }

@@ -1695,3 +1695,24 @@ html.print-measure .markdown-body pre { overflow: visible; white-space: pre-wrap
 @media screen and (max-width: 420px) {
   .brand { font-size: 1.05rem; }
 }
+/* ヘッダーに出す、開いているシートの名前（「Cisco Study Notes / L3」の形） */
+.topbar-doc {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-left: -0.35rem;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+.topbar-doc::before { content: "/"; margin-right: 0.6rem; color: var(--border-strong); font-weight: 400; }
+@media (max-width: 420px) {
+  .topbar-doc { font-size: 0.9rem; margin-left: -0.2rem; }
+  .topbar-doc::before { margin-right: 0.35rem; }
+}
+@media (max-width: 720px) {
+  /* 狭い画面では、余った幅だけを使って長い名前は … で切る（アイコンを2段目に落とさない） */
+  .topbar-doc { flex: 1 1 0; }
+}

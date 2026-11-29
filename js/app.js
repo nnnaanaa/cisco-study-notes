@@ -6,6 +6,13 @@
   const docPagerEl = document.getElementById("docPager");
   const navTreeEl = document.getElementById("navTree");
   const tocEl = document.getElementById("toc");
+  const topbarDocEl = document.getElementById("topbarDoc"); // ヘッダーに出す、開いているシートの名前
+  function setTopbarDoc(name) {
+    if (!topbarDocEl) return;
+    topbarDocEl.textContent = name || "";
+    topbarDocEl.hidden = !name;
+    topbarDocEl.title = name || "";
+  }
   const searchInput = document.getElementById("searchInput");
   const themeToggle = document.getElementById("themeToggle");
   const hljsTheme = document.getElementById("hljs-theme");
@@ -857,6 +864,7 @@
   const escHtml = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   async function renderHome() {
     contentEl.classList.add("is-home");
+    setTopbarDoc("");
     tocEl.innerHTML = "";
     if (docPagerEl) docPagerEl.hidden = true;
     document.title = "Cisco Study Notes";
@@ -947,6 +955,7 @@
       renderPager(path);
 
       const pageH1 = contentEl.querySelector("h1");
+      setTopbarDoc(meta ? meta.title : pageH1 ? pageH1.textContent : path);
       document.title = (pageH1 ? pageH1.textContent : meta ? meta.title : path) + " – Cisco Study Notes";
 
       const targetId = location.hash.split("#")[2];
