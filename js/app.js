@@ -853,14 +853,67 @@
     if (next) docPagerEl.appendChild(makePagerLink(next, "次へ →", "pager-next"));
   }
 
-  async function renderPath(path) {
-    // トップ（#/）は、docs.js の先頭の資料を開く
-    if (!path || path === "home") {
-      if (manifest.length) {
-        location.replace("#/" + manifest[0].path);
-        return;
+  // ---- ホーム画面（#/）: シートをカードで並べ、演習の進み具合を出す
+  const escHtml = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  async function renderHome() {
+    contentEl.classList.add("is-home");
+    tocEl.innerHTML = "";
+    if (docPagerEl) docPagerEl.hidden = true;
+    document.title = "Cisco Study Notes";
+    contentEl.innerHTML = '<p class="loading">読み込み中…</p>';
+    // 各シートの演習（data-lab）を数え、ブラウザに打ったコマンドが残っている演習を「手を付けた」として数える
+    const info = await Promise.all(manifest.map(async (m) => {
+      let labs = [];
+      if (isHtmlPath(m.path)) {
+        try {
+          const text = await (await fetch(m.url || m.path)).text();
+          labs = [...text.matchAll(/data-lab="([^"]+)"/g)].map((x) => x[1]);
+        } catch {
+          /* 数えられなくてもカードは出す */
+        }
       }
+      const started = labs.filter((id) => { const v = storageGet("cliLab:" + id); return v && v !== "[]"; }).length;
+      return { m, labs: labs.length, started };
+    }));
+    if (currentPath()) return; // 読み込み中にほかのシートへ移った
+    const total = info.reduce((a, b) => a + b.labs, 0);
+    const started = info.reduce((a, b) => a + b.started, 0);
+    const last = storageGet(LAST_DOC_KEY);
+    const lastMeta = last && manifest.find((m) => m.path === last);
+    const first = manifest[0];
+    const cards = info.map(({ m, labs, started: s }, i) => {
+      const meta = labs
+        ? "<span>演習 " + labs + '</span><span class="home-bar" title="手を付けた演習 ' + s + " / " + labs + '"><i style="width:' + Math.round((s / labs) * 100) + '%"></i></span><span>' + s + "/" + labs + "</span>"
+        : "<span>読みもの</span>";
+      return '<a class="home-card" href="#/' + escHtml(m.path) + '"><span class="home-num">' + String(i + 1).padStart(2, "0") + "</span><h3>" + escHtml(m.title) +
+        "</h3><p>" + escHtml(m.summary || "") + '</p><div class="home-meta">' + meta + "</div></a>";
+    }).join("");
+    contentEl.innerHTML =
+      '<section class="home-hero">' +
+      '<p class="home-eyebrow">CCNP Enterprise ・ ENCOR（350-401）</p>' +
+      '<h1 class="home-title">Cisco Study Notes</h1>' +
+      '<p class="home-lead">しくみを理解するためのシートと、ブラウザでコマンドを打って試せる演習。</p>' +
+      '<div class="home-actions">' +
+      (lastMeta ? '<a class="home-btn primary" href="#/' + escHtml(lastMeta.path) + '">続きから：' + escHtml(lastMeta.title) + "</a>" : "") +
+      (first ? '<a class="home-btn' + (lastMeta ? "" : " primary") + '" href="#/' + escHtml(first.path) + '">最初から読む</a>' : "") +
+      "</div>" +
+      '<div class="home-stats">' +
+      '<div class="home-stat"><b>' + manifest.length + "</b><span>シート</span></div>" +
+      '<div class="home-stat"><b>' + total + "</b><span>演習</span></div>" +
+      '<div class="home-stat"><b>' + started + "<small> / " + total + "</small></b><span>手を付けた演習</span></div>" +
+      "</div></section>" +
+      '<p class="home-section-title">シート</p>' +
+      '<div class="home-grid">' + cards + "</div>";
+    highlightActiveNav();
+  }
+
+  async function renderPath(path) {
+    // トップ（#/）はホーム画面
+    if (!path || path === "home") {
+      renderHome();
+      return;
     }
+    contentEl.classList.remove("is-home");
 
     contentEl.innerHTML = '<p class="loading">読み込み中…</p>';
     tocEl.innerHTML = "";
