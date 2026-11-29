@@ -2439,22 +2439,26 @@
       hint:
         "<p>ルートガードは、<strong>その先にルートが来てはいけない</strong>ポート（下流へのポート）に入れる：<code>spanning-tree guard root</code>。<br>SW1 だけに入れても、SW3 の強い BPDU は <strong>SW2 を経由して</strong> SW1 の Gi1/0/23 に届いてしまう。<strong>下流へのポートは全部</strong>（SW2 の Gi1/0/24 も）守る。<br>ディストリビューション同士のリンク（Gi1/0/23）に入れると、本来のルートの情報まで受け付けなくなる。<br>止まったポートは、強い BPDU が来なくなれば自動で戻る（err-disabled にはならない）。</p>",
       answer: [
-        "enable",
-        "show spanning-tree vlan 10   ! Root が SW3（優先度 0）、Gi1/0/24 が Root",
-        "configure terminal",
-        "interface Gi1/0/24",
-        " spanning-tree guard root   ! 下流からのルートを受け付けない",
-        " end",
-        "show spanning-tree vlan 10   ! まだ SW2 経由で SW3 がルートのまま（Gi1/0/23 が Root）",
-        "! ここで SW2 のタブに切り替える",
-        "enable",
-        "configure terminal",
-        "interface Gi1/0/24",
-        " spanning-tree guard root   ! SW2 の下流（SW3 へ）も守る",
-        " end",
-        "! SW1 のタブに戻る",
-        "show spanning-tree vlan 10   ! This bridge is the root、Gi1/0/24 は BKN* ROOT_Inc",
-        "show spanning-tree inconsistentports   ! Root Inconsistent",
+        { dev: "SW1", note: "下流へのポートを守る", lines: [
+          "enable",
+          "show spanning-tree vlan 10   ! Root が SW3（優先度 0）、Gi1/0/24 が Root",
+          "configure terminal",
+          "interface Gi1/0/24",
+          " spanning-tree guard root   ! 下流からのルートを受け付けない",
+          " end",
+          "show spanning-tree vlan 10   ! まだ SW2 経由で SW3 がルート（Gi1/0/23 が Root）",
+        ] },
+        { dev: "SW2", note: "タブで SW2 に切り替える", lines: [
+          "enable",
+          "configure terminal",
+          "interface Gi1/0/24",
+          " spanning-tree guard root   ! SW2 の下流（SW3 へ）も守る",
+          " end",
+        ] },
+        { dev: "SW1", note: "タブで SW1 に戻って確かめる", lines: [
+          "show spanning-tree vlan 10   ! This bridge is the root、Gi1/0/24 は BKN* ROOT_Inc",
+          "show spanning-tree inconsistentports   ! Root Inconsistent",
+        ] },
       ],
     },
 
@@ -2992,11 +2996,16 @@
     hint.hidden = true;
     const answer = el("div", "lab-answer");
     answer.hidden = true;
-    const pre = el("pre");
-    pre.dataset.cli = "config";
-    pre.dataset.title = "模範解答";
-    pre.textContent = lab.answer.join("\n");
-    answer.appendChild(pre);
+    // 模範解答: 文字の配列ならそのまま1つ、{ dev, note, lines } の配列なら機器ごと・手順ごとに分けて出す
+    const blocks = typeof lab.answer[0] === "string" ? [{ title: "模範解答", lines: lab.answer }]
+      : lab.answer.map((b, i) => ({ title: "模範解答 " + "①②③④⑤⑥"[i] + " " + b.dev + (b.note ? "（" + b.note + "）" : ""), lines: b.lines }));
+    blocks.forEach((b) => {
+      const pre = el("pre");
+      pre.dataset.cli = "config";
+      pre.dataset.title = b.title;
+      pre.textContent = b.lines.join("\n");
+      answer.appendChild(pre);
+    });
 
     // 左の欄（課題・ボタン・結果）。ふだんは中身がそのまま並び、作業画面では左に1列でまとまる
     const side = el("div", "lab-side");

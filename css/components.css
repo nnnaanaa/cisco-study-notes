@@ -222,7 +222,8 @@
 .markdown-body .lab-result li.ng::before { content: "✗"; color: var(--ng); }
 .markdown-body .lab-hint { margin: 12px 0 0; }
 .markdown-body .lab-answer { margin-top: 12px; }
-.markdown-body .lab-answer .cli-annot-wrap { margin-bottom: 0; }
+.markdown-body .lab-answer .cli-annot-wrap { margin-bottom: 14px; }
+.markdown-body .lab-answer .cli-annot-wrap:last-child { margin-bottom: 0; }
 
 /* 演習の機器を切り替えるタブ（端末の上のバー） */
 .lab-devs { display: flex; flex-wrap: wrap; gap: 4px; margin-left: 8px; }
