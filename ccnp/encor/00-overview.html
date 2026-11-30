@@ -1,0 +1,124 @@
+<h1>ENCOR 全体像</h1>
+
+<div class="chips">
+  <span class="chip">350-401 ENCOR</span>
+  <span class="chip">6分野と配点</span>
+  <span class="chip">シートの地図</span>
+  <span class="chip">進め方</span>
+</div>
+
+<p>ENCOR で何が問われ、このサイトのどのシートで学べるかをまとめた地図。最初にここで全体をつかみ、迷ったら戻ってくる。</p>
+
+<!-- ============================================================ -->
+<h2>1. ENCOR とは</h2>
+<table>
+  <thead><tr><th>項目</th><th>内容</th></tr></thead>
+  <tbody>
+    <tr><td>試験</td><td><strong>350-401 ENCOR</strong>（Implementing and Operating Cisco Enterprise Network Core Technologies）</td></tr>
+    <tr><td>位置づけ</td><td><strong>CCNP Enterprise の必須試験</strong>（コア試験）。これと専門試験（ENARSI など）1つで CCNP Enterprise になる。CCIE Enterprise の筆記試験も兼ねる</td></tr>
+    <tr><td>時間</td><td>約 2 時間</td></tr>
+    <tr><td>問われること</td><td>理論に加えて、<strong>Cisco の機器でどう設定し、show でどう確かめるか</strong>。Cisco 独自の技術と、自動化も出る</td></tr>
+  </tbody>
+</table>
+
+<!-- ============================================================ -->
+<h2>2. 6つの分野とシート</h2>
+<p><strong>インフラ（30%）とセキュリティ（20%）でほぼ半分</strong>。配点は目安で、改定されることがあるので、Cisco 公式の出題範囲（Exam Topics）で最新版を確かめる。</p>
+<figure class="fig">
+  <svg viewBox="0 0 640 96" role="img" aria-label="配点の帯グラフ。インフラ30%、セキュリティ20%、アーキテクチャ15%、自動化15%、仮想化10%、ネットワーク保証10%">
+    <rect class="sw" x="20" y="16" width="180" height="40" rx="6"/><text class="t" x="110" y="41" text-anchor="middle">インフラ 30%</text>
+    <rect class="box" x="200" y="16" width="120" height="40" rx="6"/><text class="t" x="260" y="41" text-anchor="middle">セキュリティ 20%</text>
+    <rect class="tag" x="320" y="16" width="90" height="40" rx="6"/><text class="s" x="365" y="34" text-anchor="middle">アーキテクチャ</text><text class="s" x="365" y="49" text-anchor="middle">15%</text>
+    <rect class="tag" x="410" y="16" width="90" height="40" rx="6"/><text class="s" x="455" y="34" text-anchor="middle">自動化</text><text class="s" x="455" y="49" text-anchor="middle">15%</text>
+    <rect class="pc" x="500" y="16" width="60" height="40" rx="6"/><text class="s" x="530" y="34" text-anchor="middle">仮想化</text><text class="s" x="530" y="49" text-anchor="middle">10%</text>
+    <rect class="pc" x="560" y="16" width="60" height="40" rx="6"/><text class="s" x="590" y="34" text-anchor="middle">保証</text><text class="s" x="590" y="49" text-anchor="middle">10%</text>
+    <text class="s" x="320" y="84" text-anchor="middle">左の2つで、ほぼ半分</text>
+  </svg>
+</figure>
+<table>
+  <thead><tr><th>分野</th><th>配点</th><th>主な内容</th><th>学ぶシート</th></tr></thead>
+  <tbody>
+    <tr><td><strong>インフラ</strong></td><td><strong>30%</strong></td><td>STP・EtherChannel、OSPF・EIGRP・eBGP、HSRP・VRRP、NAT、NTP、マルチキャスト、無線のしくみ</td><td><a href="#/ccnp/encor/01-l2.html">L2</a>、<a href="#/ccnp/encor/02-l3.html">L3</a>、<a href="#/ccnp/encor/03-ip-services.html">IP サービス</a>、<a href="#/ccnp/encor/09-wireless.html">無線</a></td></tr>
+    <tr><td><strong>セキュリティ</strong></td><td><strong>20%</strong></td><td>SSH・AAA、ACL、CoPP、REST API の保護、無線のセキュリティ、TrustSec・MACsec</td><td><a href="#/ccnp/encor/04-security.html">セキュリティ</a></td></tr>
+    <tr><td>アーキテクチャ</td><td>15%</td><td>階層設計、高可用性、CEF・TCAM、SD-WAN、SD-Access、無線の設計、QoS</td><td><a href="#/ccnp/encor/08-architecture.html">アーキテクチャ</a>、<a href="#/ccnp/encor/09-wireless.html">無線</a>、<a href="#/ccnp/encor/03-ip-services.html">IP サービス</a>（QoS）</td></tr>
+    <tr><td>自動化</td><td>15%</td><td>JSON、Python、YANG・NETCONF・RESTCONF、REST API、EEM、構成管理ツール</td><td><a href="#/ccnp/encor/07-automation.html">自動化</a></td></tr>
+    <tr><td>仮想化</td><td>10%</td><td>ハイパーバイザ・コンテナ、VRF、GRE・IPsec、LISP、VXLAN</td><td><a href="#/ccnp/encor/05-virtualization.html">仮想化</a></td></tr>
+    <tr><td>ネットワーク保証</td><td>10%</td><td>debug、syslog・SNMP、NetFlow、SPAN、IP SLA、Catalyst Center</td><td><a href="#/ccnp/encor/06-assurance.html">ネットワーク保証</a></td></tr>
+  </tbody>
+</table>
+
+<h3>シートと演習の一覧</h3>
+<table>
+  <thead><tr><th>シート</th><th>中身</th><th>演習</th></tr></thead>
+  <tbody>
+    <tr><td><a href="#/ccnp/encor/01-l2.html">L2</a></td><td>トランク・DTP、EtherChannel、Rapid PVST+・MST と保護機能</td><td>7</td></tr>
+    <tr><td><a href="#/ccnp/encor/02-l3.html">L3</a></td><td>経路の選び方、OSPF、EIGRP、eBGP</td><td>5</td></tr>
+    <tr><td><a href="#/ccnp/encor/03-ip-services.html">IP サービス</a></td><td>HSRP・VRRP とトラッキング、NAT・PAT、NTP・PTP、マルチキャスト、QoS</td><td>5</td></tr>
+    <tr><td><a href="#/ccnp/encor/04-security.html">セキュリティ</a></td><td>SSH・AAA、ACL、CoPP、REST API・無線のセキュリティ、設計</td><td>4</td></tr>
+    <tr><td><a href="#/ccnp/encor/05-virtualization.html">仮想化</a></td><td>仮想マシン・コンテナ、VRF、GRE・IPsec、LISP、VXLAN</td><td>2</td></tr>
+    <tr><td><a href="#/ccnp/encor/06-assurance.html">ネットワーク保証</a></td><td>debug、syslog・SNMPv3、NetFlow、SPAN、IP SLA</td><td>3</td></tr>
+    <tr><td><a href="#/ccnp/encor/07-automation.html">自動化</a></td><td>JSON・Python、YANG・NETCONF・RESTCONF、REST API、EEM、Ansible</td><td>1</td></tr>
+    <tr><td><a href="#/ccnp/encor/08-architecture.html">アーキテクチャ</a></td><td>設計、SSO・NSF、CEF・TCAM、SD-WAN、SD-Access</td><td>-</td></tr>
+    <tr><td><a href="#/ccnp/encor/09-wireless.html">無線</a></td><td>RF の基礎、AP のモード、WLC への参加、ローミング、展開モデル</td><td>-</td></tr>
+  </tbody>
+</table>
+
+<!-- ============================================================ -->
+<h2>3. 進め方</h2>
+<p>シートは、どれも<strong>何のための技術か → しくみ → Cisco での設定と show → よくあるトラブル → やってみる（演習） → 確認問題</strong>の順に並んでいる。1つの節ごとに、読んで、演習で手を動かし、カードで確かめる。</p>
+<table>
+  <thead><tr><th>順</th><th>シート</th><th>ねらい</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td>L2 → L3 → IP サービス</td><td>配点の大きいインフラ。設定と show の問題がいちばん多い。<strong>演習を全部解く</strong></td></tr>
+    <tr><td>2</td><td>セキュリティ</td><td>ACL と CoPP は設定まで。AAA は TACACS+ と RADIUS の違いを説明できるように</td></tr>
+    <tr><td>3</td><td>ネットワーク保証・自動化・仮想化</td><td>IP SLA と EEM は演習で動きを見る。自動化は「読めること」を目指す</td></tr>
+    <tr><td>4</td><td>アーキテクチャ・無線</td><td>演習はない。図と表で役割を覚え、<strong>確認問題のカード</strong>で確かめる</td></tr>
+  </tbody>
+</table>
+<p>ホーム画面に、手を付けた演習の数が出る。答えられなかったカードの節だけを読み直すと、効率よく復習できる。</p>
+
+<h3>演習の使い方</h3>
+<ul>
+  <li>黒い画面をクリックして、機器のコンソールのつもりでコマンドを打つ。<code>?</code> で次に打てる候補、<strong>Tab</strong> で補完、<strong>↑↓</strong> で前に打ったコマンド。<code>conf t</code>・<code>sh ip ro</code> のような省略形も使える</li>
+  <li>画面の上に <strong>R1・R2</strong> などのタブがある演習では、相手の機器にも切り替えて設定・確認できる</li>
+  <li>「<strong>答え合わせ</strong>」でできたところとまだのところが分かる。詰まったら「ヒント」、それでも分からなければ「模範解答」</li>
+  <li>ACL や CoPP の演習には「<strong>通信を試す</strong>」があり、いまの設定でどの通信が通るかを見られる</li>
+  <li>打ったコマンドはブラウザに残り、ページを開き直しても<strong>続きから</strong>再開する。やり直すときは「最初から」</li>
+  <li>設定をまとめて貼り付けることもできる（右クリックか Ctrl+V）</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2>4. 押さえておきたい Cisco 独自の技術</h2>
+<p>ENCOR は標準の技術に加えて、<strong>Cisco 独自の技術</strong>がよく出る。似ている標準の技術と比べて覚える。</p>
+<table>
+  <thead><tr><th>Cisco 独自</th><th>ひとことで</th><th>似ている標準の技術</th><th>シート</th></tr></thead>
+  <tbody>
+    <tr><td><strong>EIGRP</strong></td><td><strong>帯域と遅延</strong>からメトリックを出し、<strong>DUAL</strong> で予備の経路（FS）を用意しておく</td><td>OSPF</td><td><a href="#/ccnp/encor/02-l3.html">L3</a></td></tr>
+    <tr><td><strong>HSRP</strong></td><td>Active・Standby の2台で仮想 IP を持つ。<strong>preempt は既定で無効</strong></td><td>VRRP（preempt は既定で有効）</td><td><a href="#/ccnp/encor/03-ip-services.html">IP サービス</a></td></tr>
+    <tr><td>GLBP</td><td>1つの仮想 IP で、<strong>複数のルータに負荷分散</strong>する</td><td>VRRP</td><td><a href="#/ccnp/encor/03-ip-services.html">IP サービス</a></td></tr>
+    <tr><td><strong>PVST+・Rapid PVST+</strong></td><td><strong>VLAN ごと</strong>に STP のツリーを作る</td><td>MST</td><td><a href="#/ccnp/encor/01-l2.html">L2</a></td></tr>
+    <tr><td><strong>PAgP</strong></td><td>EtherChannel のネゴシエーション（desirable・auto）</td><td>LACP（active・passive）</td><td><a href="#/ccnp/encor/01-l2.html">L2</a></td></tr>
+    <tr><td><strong>TACACS+</strong></td><td><strong>TCP 49</strong>、中身全体を暗号化、認証・認可・アカウンティングを<strong>別々に</strong>扱う。機器へのログインの管理に使う</td><td>RADIUS</td><td><a href="#/ccnp/encor/04-security.html">セキュリティ</a></td></tr>
+    <tr><td><strong>TrustSec（SGT）</strong></td><td>通信に<strong>グループのタグ</strong>を付け、グループ単位でアクセス制御する</td><td>-</td><td><a href="#/ccnp/encor/04-security.html">セキュリティ</a>、<a href="#/ccnp/encor/08-architecture.html">アーキテクチャ</a></td></tr>
+    <tr><td><strong>CEF</strong></td><td>RIB から <strong>FIB と隣接の表</strong>を作っておき、高速に転送する</td><td>-</td><td><a href="#/ccnp/encor/08-architecture.html">アーキテクチャ</a></td></tr>
+    <tr><td><strong>EEM</strong></td><td>機器の<strong>中で動く</strong>自動化。「このログが出たら、このコマンド」</td><td>-</td><td><a href="#/ccnp/encor/07-automation.html">自動化</a></td></tr>
+    <tr><td>CAPWAP</td><td>AP と WLC の間のトンネル（UDP 5246・5247）</td><td>-</td><td><a href="#/ccnp/encor/09-wireless.html">無線</a></td></tr>
+  </tbody>
+</table>
+
+<!-- ============================================================ -->
+<h2>確認問題</h2>
+<p>カードを押すと答えが出る。分野をまたいだ、まとめの問題。</p>
+<div class="flashcards">
+  <div class="fc"><div class="fc-q">ENCOR でいちばん配点が大きい分野と、その次は</div><div class="fc-a"><strong>インフラ（30%）</strong>、次が<strong>セキュリティ（20%）</strong>。</div></div>
+  <div class="fc"><div class="fc-q">HSRP と VRRP で、既定の動きが違う設定は</div><div class="fc-a"><strong>preempt</strong>。HSRP は既定で無効、VRRP は既定で有効。</div></div>
+  <div class="fc"><div class="fc-q">EtherChannel で、PAgP と LACP の「自分から誘う」モードは</div><div class="fc-a">PAgP は <strong>desirable</strong>、LACP は <strong>active</strong>。</div></div>
+  <div class="fc"><div class="fc-q">機器へのログインの管理に、RADIUS より TACACS+ が向く理由は</div><div class="fc-a">TACACS+ は<strong>中身全体を暗号化</strong>し、<strong>認証・認可・アカウンティングを別々に</strong>扱えるので、管理者ごとに使えるコマンドを細かく決めて記録できるから。</div></div>
+  <div class="fc"><div class="fc-q">SD-Access で、制御・データの運搬・ポリシーに使う技術は</div><div class="fc-a"><strong>LISP</strong>・<strong>VXLAN</strong>・<strong>TrustSec（SGT）</strong>。</div></div>
+  <div class="fc"><div class="fc-q">NETCONF と RESTCONF の違いは</div><div class="fc-a">NETCONF は <strong>SSH（830）</strong>で <strong>XML</strong>。RESTCONF は <strong>HTTPS</strong> で <strong>JSON か XML</strong>。どちらも <strong>YANG</strong> のモデルに沿って読み書きする。</div></div>
+  <div class="fc"><div class="fc-q">SPAN・RSPAN・ERSPAN で、コピーを運ぶ方法の違いは</div><div class="fc-a">SPAN は同じスイッチの中、RSPAN は<strong>専用の VLAN</strong>、ERSPAN は <strong>GRE</strong> で L3 を越える。</div></div>
+  <div class="fc"><div class="fc-q">VRF を使うと何ができるか</div><div class="fc-a">1台のルータの中に<strong>複数のルーティングテーブル</strong>を作れる。顧客や部署ごとに分け、<strong>アドレスが重なってもよい</strong>。</div></div>
+</div>
+
+<h3>次に読むシート</h3>
+<p>最初は <a href="#/ccnp/encor/01-l2.html">L2</a>（トランク・EtherChannel・STP）から。</p>
