@@ -267,6 +267,13 @@ control-plane   ! CPU に向かう入口に付ける
  service-policy input PM-COPP
 </pre>
 <p>確かめるときは <code>show policy-map control-plane</code>（種類ごとに、通した数と捨てた数が出る）。</p>
+<ul>
+  <li>クラスは<strong>上から順に</strong>見て、最初に当てはまったクラスで扱いが決まる。どれにも当てはまらない通信は <strong>class-default</strong> に入る</li>
+  <li>class-default をまとめて捨てると、OSPF や BGP まで止まる。<strong>止めたい通信だけをクラスに分けて</strong>、drop や police を書く</li>
+</ul>
+
+<h3>やってみる：CoPP</h3>
+<div class="cli-lab" data-lab="copp"></div>
 
 <!-- ============================================================ -->
 <h2>4. REST API のセキュリティ</h2>

@@ -134,6 +134,15 @@
     acl: { help: "<1-99>", desc: "標準アクセスリストの番号", parse: (t) => numIn(t, 1, 99) },
     hgrp: { help: "<0-255>", desc: "HSRP のグループ番号", parse: (t) => numIn(t, 0, 255) },
     hprio: { help: "<0-255>", desc: "優先度（既定 100、大きい方が Active）", parse: (t) => numIn(t, 0, 255) },
+    easn: { help: "<1-65535>", desc: "AS 番号（隣のルータと同じにする）", parse: (t) => numIn(t, 1, 65535) },
+    bwk: { help: "<1-10000000>", desc: "帯域幅（kbps）", parse: (t) => numIn(t, 1, 10000000) },
+    dly: { help: "<1-16777215>", desc: "遅延（10 マイクロ秒単位）", parse: (t) => numIn(t, 1, 16777215) },
+    tobj: { help: "<1-1000>", desc: "トラッキングの番号", parse: (t) => numIn(t, 1, 1000) },
+    bps: { help: "<8000-10000000000>", desc: "レート（bps）", parse: (t) => numIn(t, 8000, 10000000000) },
+    kbps: { help: "<8-10000000>", desc: "帯域（kbps）", parse: (t) => numIn(t, 8, 10000000) },
+    pct: { help: "<1-100>", desc: "インタフェースの帯域に対する割合（%）", parse: (t) => numIn(t, 1, 100) },
+    dscp: { help: "<0-63>", desc: "DSCP の値（ef・af31・cs5 などの名前でもよい）", parse: (t) => dscpVal(t) },
+    dscpl: { help: "<0-63>", desc: "DSCP の値（ef・af31 などの名前でもよい。空白で区切って8つまで）", rest: true, parse: (t) => { const xs = t.trim().split(/\s+/).map(dscpVal); return xs.length <= 8 && xs.every((x) => x != null) ? xs : null; } },
   };
   function numIn(t, lo, hi) {
     return /^\d+$/.test(t) && +t >= lo && +t <= hi ? +t : null;
@@ -145,13 +154,13 @@
     write: "設定を保存する", memory: "NVRAM に保存する", copy: "設定をコピーする", "running-config": "いま動いている設定",
     "startup-config": "起動時に読む設定", interfaces: "インタフェースの状態", interface: "インタフェースを選ぶ", range: "複数のインタフェースをまとめて選ぶ",
     trunk: "トランク", switchport: "スイッチのポートの設定", vlan: "VLAN", brief: "一覧で表示", etherchannel: "EtherChannel の状態",
-    summary: "要約を表示", "spanning-tree": "STP", hostname: "機器の名前を付ける", name: "VLAN の名前", no: "設定を取り消す",
+    summary: "要約を表示", "spanning-tree": "STP", hostname: "機器の名前を付ける", name: "名前（VLAN・ACL など）", no: "設定を取り消す",
     mode: "モード", access: "アクセスポート", dynamic: "DTP で相手と決める", auto: "相手に誘われたらトランクになる",
     desirable: "自分からトランクに誘う", encapsulation: "トランクのカプセル化", dot1q: "IEEE 802.1Q", negotiate: "相手と決める",
     native: "ネイティブ VLAN", allowed: "トランクで運ぶ VLAN", add: "一覧に足す", remove: "一覧から外す", except: "指定した VLAN 以外",
     all: "すべての VLAN", none: "どの VLAN も運ばない", nonegotiate: "DTP を止める", "channel-group": "EtherChannel に入れる",
     active: "LACP で自分から誘う", passive: "LACP で誘われたら応じる", on: "ネゴシエーションせずに束ねる", shutdown: "ポートを止める",
-    description: "説明を付ける", portfast: "すぐ転送を始める（PC 向け）", bpduguard: "BPDU を受けたら止める", priority: "優先度",
+    description: "説明を付ける", portfast: "すぐ転送を始める（PC 向け）", bpduguard: "BPDU を受けたら止める", priority: "優先度（QoS では優先キュー）",
     root: "ルートブリッジにする", primary: "ルートにする（24576）", secondary: "予備のルートにする（28672）",
     pvst: "PVST+", "rapid-pvst": "Rapid PVST+", mst: "MST",
     ip: "IP の設定・状態", address: "IP アドレス", ospf: "OSPF", bgp: "BGP", route: "ルーティングテーブル", protocols: "ルーティングプロトコルの状態",
@@ -174,6 +183,12 @@
     standby: "HSRP", preempt: "優先度が高ければ Active を奪う", version: "バージョン", nat: "NAT", inside: "内側（LAN 側）", outside: "外側（インターネット側）",
     source: "送信元のアドレスを変換", list: "アクセスリストで変換する相手を選ぶ", pool: "変換に使うアドレスの範囲", overload: "ポート番号で多重化する（PAT）",
     static: "1対1で固定して変換", netmask: "マスク", "access-list": "アクセスリスト", "access-lists": "アクセスリストの一覧", permit: "許可", deny: "拒否",
+    eigrp: "EIGRP", neighbors: "ネイバーの一覧", topology: "トポロジテーブル（サクセサと FS）", "all-links": "FS にならない経路も出す", "auto-summary": "クラスフルの境界で自動集約する",
+    bandwidth: "帯域幅（QoS では最低限保証する帯域）", delay: "遅延（EIGRP のメトリックに効く）", track: "トラッキング（見張る対象）", decrement: "対象が落ちたら優先度をいくつ下げるか", "line-protocol": "インタフェースの line protocol の状態",
+    "class-map": "通信の種類を分ける条件", "policy-map": "種類ごとの扱い", "match-all": "条件をすべて満たすとき", "match-any": "どれか1つでも満たすとき", match: "分ける条件",
+    dscp: "DSCP の値", class: "クラス（種類）を選ぶ", police: "レートを超えた分を捨てる・書き換える（ポリシング）", cir: "認めるレート", "conform-action": "レート以内のときの扱い", "exceed-action": "レートを超えたときの扱い",
+    transmit: "そのまま送る", drop: "捨てる", set: "値を書き換える（マーキング）", percent: "割合で指定", remaining: "優先キューの残りに対する割合", "fair-queue": "フローごとに公平に送る（WFQ）",
+    "control-plane": "ルータの CPU に向かう通信の入口", "service-policy": "ポリシーを付ける", output: "出ていく向き",
     host: "1台だけ", any: "すべて", ntp: "NTP", server: "サーバ", associations: "時刻を合わせる相手の一覧", status: "同期の状態", translations: "変換の表", statistics: "統計",
   };
   // EtherChannel の desirable / auto は PAgP の意味になる
@@ -264,7 +279,7 @@
       stpCost: null, stpVlanCost: {}, stpPrio: null, stpVlanPrio: {}, guard: null, errdis: null,
       ip: null, ospfPid: null, ospfArea: null, ospfCost: null, ospfPrio: null, ospfNet: null, hello: null, dead: null,
       standby: {}, hsrpVersion: null, nat: null, aclIn: null, aclOut: null,
-      vrf: null, tun: null, recur: false, ipMtu: null, mss: null };
+      vrf: null, tun: null, recur: false, ipMtu: null, mss: null, bw: null, dly: null, spIn: null, spOut: null };
   }
   const L2KEYS = ["mode", "access", "native", "allowed", "nonego", "encap"];
   function copyL2(from, to) {
@@ -294,6 +309,7 @@
       ospf: null, bgp: null, routeTimes: {}, adjUp: new Set(), bgpUp: new Set(), pending: null,
       acls: {}, natStatic: [], natDynamic: [], pools: {}, ntp: [], hsrpMem: {}, ntpServers: def.ntpServers || {}, natDest: def.natDest || null, flows: def.flows || null,
       statics: [], vrfs: {},
+      eigrp: null, eigrpUp: new Set(), tracks: {}, cmaps: {}, pmaps: {}, cpPolicy: null,
       xacls: {}, users: {}, domain: null, rsaBits: null, sshVer: null, pwEncrypt: false, enableSecret: null, aaa: false,
       lines: { vty: { transport: null, login: null, password: null, acl: null }, con: { transport: null, login: null, password: null, acl: null } },
     };
@@ -838,7 +854,7 @@
 
   // ---------------------------------------------------------------- ルータ: ルーティングテーブル
   function rib(st, noBgp) {
-    const cand = connectedRoutes(st).concat(staticRoutes(st), ospfRoutes(st), !noBgp && st.bgp ? bgpRoutes(st) : []);
+    const cand = connectedRoutes(st).concat(staticRoutes(st), ospfRoutes(st), eigrpRoutes(st), !noBgp && st.bgp ? bgpRoutes(st) : []);
     const best = new Map();
     cand.forEach((r) => {
       const key = r.net + "/" + r.len;
@@ -870,7 +886,7 @@
   ];
   function showIpRoute(st, only, vrf) {
     const all = vrf ? vrfRib(st, vrf) : rib(st);
-    const routes = all.filter((r) => !only || (only === "connected" ? r.code === "C" || r.code === "L" : only === "static" ? r.code === "S" : r.code.startsWith(only === "ospf" ? "O" : "B")));
+    const routes = all.filter((r) => !only || (only === "connected" ? r.code === "C" || r.code === "L" : only === "static" ? r.code === "S" : only === "eigrp" ? r.code === "D" : r.code.startsWith(only === "ospf" ? "O" : "B")));
     const out = (vrf ? ["", "Routing Table: " + vrf] : []).concat(ROUTE_CODES.slice());
     const def = all.find((r) => r.len === 0 && r.via);
     out.push(def ? "Gateway of last resort is " + def.via[0].ip + " to network 0.0.0.0" : "Gateway of last resort is not set", "");
@@ -993,6 +1009,7 @@
       ospfAdj(st).filter((n) => n.routesOk).forEach((n) => out.push("    " + pad(n.p.rid, 16) + String(110).padStart(8) + "      " + age(st, "src" + n.p.rid)));
       out.push("  Distance: (default is 110)", "");
     }
+    if (st.eigrp) out.push(...eigrpProtoLines(st));
     if (st.bgp) {
       out.push('Routing Protocol is "bgp ' + st.bgp.asn + '"', "  Outgoing update filter list for all interfaces is not set", "  Incoming update filter list for all interfaces is not set",
         "  IGP synchronization is disabled", "  Automatic route summarization is disabled", "  Neighbor(s):", "    Address          FiltIn FiltOut DistIn DistOut Weight RouteMap");
@@ -1052,7 +1069,7 @@
     let ok = local;
     if (!ok && r) {
       if (r.via) ok = true;
-      else ok = Object.keys(st.links).some((k) => k === r.ifk && [st.links[k].ospf, st.links[k].bgp, st.links[k]].some((x) => x && (x.ip === ip || (x.hosts || []).includes(ip))));
+      else ok = Object.keys(st.links).some((k) => k === r.ifk && [st.links[k].ospf, st.links[k].eigrp, st.links[k].bgp, st.links[k]].some((x) => x && (x.ip === ip || (x.hosts || []).includes(ip))));
     }
     return [
       "Type escape sequence to abort.",
@@ -1065,6 +1082,7 @@
   function routerIfLines(st, k) {
     const c = st.ifs[k], out = ["interface " + longIf(k)];
     if (c.desc) out.push(" description " + c.desc);
+    if (c.bw) out.push(" bandwidth " + c.bw);
     if (c.vrf) out.push((st.vrfs[c.vrf] && st.vrfs[c.vrf].legacy ? " ip vrf forwarding " : " vrf forwarding ") + c.vrf);
     out.push(c.ip ? " ip address " + c.ip.addr + " " + c.ip.mask : " no ip address");
     out.push(...tunIfLines(st, k));
@@ -1077,6 +1095,9 @@
     out.push(...svcIfLines(st, k));
     if (c.aclIn) out.push(" ip access-group " + c.aclIn + " in");
     if (c.aclOut) out.push(" ip access-group " + c.aclOut + " out");
+    if (c.dly != null) out.push(" delay " + c.dly);
+    if (c.spIn) out.push(" service-policy input " + c.spIn);
+    if (c.spOut) out.push(" service-policy output " + c.spOut);
     if (c.shut) out.push(" shutdown");
     return out;
   }
@@ -1084,6 +1105,7 @@
     const body = ["!", "version 17.9", "hostname " + st.host, "!"];
     body.push(...virtHeadLines(st));
     body.push(...secureHeadLines(st));
+    body.push(...qosHeadLines(st));
     Object.keys(st.ifs).sort(ifSortRun).forEach((k) => body.push(...routerIfLines(st, k), "!"));
     if (st.ospf) {
       const o = st.ospf;
@@ -1095,6 +1117,7 @@
       o.networks.forEach((n) => body.push(" network " + n.addr + " " + n.wild + " area " + n.area));
       body.push("!");
     }
+    body.push(...eigrpRunLines(st));
     if (st.bgp) {
       body.push("router bgp " + st.bgp.asn);
       if (st.bgp.rid) body.push(" bgp router-id " + st.bgp.rid);
@@ -1106,6 +1129,7 @@
     body.push(...svcGlobalLines(st));
     body.push(...virtTailLines(st));
     body.push(...secureAclLines(st));
+    body.push(...cpLines(st));
     body.push(...secureLineLines(st));
     body.push("end");
     return withHeader(body);
@@ -1119,7 +1143,7 @@
   const ROUTER_DEFS = [
     ["user priv", "show ip interface brief", (c) => c.out(showIpIntBrief(c.st)), "rt"],
     ["user priv", "show ip route", (c) => c.out(showIpRoute(c.st)), "rt"],
-    ["user priv", "show ip route (ospf|bgp|connected|static)", (c) => c.out(showIpRoute(c.st, c.cmd.ctx.split(" ").pop())), "rt"],
+    ["user priv", "show ip route (ospf|eigrp|bgp|connected|static)", (c) => c.out(showIpRoute(c.st, c.cmd.ctx.split(" ").pop())), "rt"],
     ["user priv", "show ip ospf neighbor", (c) => c.out(c.st.ospf ? showOspfNeighbor(c.st) : []), "rt"],
     ["user priv", "show ip ospf interface", (c) => c.out(c.st.ospf ? ospfIfs(c.st).flatMap((k) => showOspfInt(c.st, k)) : []), "rt"],
     ["user priv", "show ip ospf interface brief", (c) => c.out(c.st.ospf ? showOspfIntBrief(c.st) : []), "rt"],
@@ -1247,7 +1271,7 @@
         const link = st.links[k] || {};
         const peer = link.hsrp && link.hsrp.group === g && (link.hsrp.version || 1) === (c.hsrpVersion || 1) ? link.hsrp : null;
         const vip = cfg.ip || (peer ? peer.vip : null);
-        const prio = cfg.prio != null ? cfg.prio : 100;
+        const prio = hsrpPrio(st, cfg);
         const key = k + "|" + g;
         let state;
         if (!linkUp(st, k) || !c.ip || !vip) state = "Init";
@@ -1288,6 +1312,7 @@
       out.push("  Active router is " + (h.state === "Active" ? "local" : h.peer ? h.peer.ip + ", priority " + (h.peer.prio != null ? h.peer.prio : 100) : "unknown"));
       out.push("  Standby router is " + (h.state === "Standby" ? "local" : h.peer && h.state === "Active" ? h.peer.ip + ", priority " + (h.peer.prio != null ? h.peer.prio : 100) : "unknown"));
       out.push("  Priority " + h.prio + " (" + (h.cfg.prio != null ? "configured " + h.cfg.prio : "default 100") + ")");
+      Object.keys(h.cfg.track || {}).forEach((n) => out.push("    Track object " + n + " state " + (!st.tracks[n] ? "Unknown" : trackUp(st, +n) ? "Up" : "Down") + " decrement " + h.cfg.track[n]));
       out.push('  Group name is "hsrp-' + h.k + "-" + h.g + '" (default)', "");
     });
     return out;
@@ -1412,6 +1437,7 @@
       if (s.ip) out.push(" standby " + g + " ip " + s.ip);
       if (s.prio != null) out.push(" standby " + g + " priority " + s.prio);
       if (s.preempt) out.push(" standby " + g + " preempt");
+      Object.keys(s.track || {}).forEach((n) => out.push(" standby " + g + " track " + n + " decrement " + s.track[n]));
     });
     return out;
   }
@@ -1423,6 +1449,7 @@
     if (out.length) out.push("!");
     Object.keys(st.acls).map(Number).sort((a, b) => a - b).forEach((n) => st.acls[n].forEach((e) => out.push("access-list " + n + " " + aclLine(Object.assign({ forRun: true }, e)))));
     if (Object.keys(st.acls).length) out.push("!");
+    Object.keys(st.tracks).map(Number).sort((a, b) => a - b).forEach((n) => out.push("track " + n + " interface " + longIf(st.tracks[n].ifk) + " line-protocol", "!"));
     st.ntp.forEach((ip) => out.push("ntp server " + ip));
     if (st.ntp.length) out.push("!");
     return out;
@@ -1585,6 +1612,7 @@
       const inIf = st.ifs[f.from];
       if (!inIf || !linkUp(st, f.from)) return { f, ok: false, why: "インタフェースが動いていない", hits };
       if (!step(inIf.aclIn, pkt)) return { f, ok: false, why: f.from + " の in の ACL（" + inIf.aclIn + "）で止められた", hits };
+      if (f.cp) { const r = coppEval(st, f); return { f, ok: r.ok, why: r.why, note: r.note, hits }; }
       if (f.vty) {
         const L = st.lines.vty;
         if (L.acl && !step(L.acl, pkt)) return { f, ok: false, why: "access-class（" + L.acl + "）で止められた", hits };
@@ -1924,6 +1952,562 @@
   }
   ROUTER_DEFS.push(...VIRT_DEFS);
 
+  // ---------------------------------------------------------------- ルータ: EIGRP（クラシックモード）
+  // 帯域幅（kbps）と遅延（マイクロ秒）。bandwidth・delay を設定していればその値
+  const eBw = (st, k) => st.ifs[k].bw || (k.startsWith("Lo") ? 8000000 : k.startsWith("Tu") ? 100 : 1000000);
+  const eDly = (st, k) => (st.ifs[k].dly != null ? st.ifs[k].dly * 10 : k.startsWith("Lo") ? 5000 : k.startsWith("Tu") ? 50000 : 10);
+  // メトリック = 256 ×（10^7 ÷ 経路でいちばん小さい帯域幅 ＋ 遅延の合計 ÷ 10）
+  const eMetric = (bw, dly) => 256 * (Math.floor(1e7 / bw) + Math.floor(dly / 10));
+  function newEigrp(asn) {
+    return { asn, cfgRid: null, networks: [], passive: [], nonPassive: [], passiveDefault: false, autoSum: false };
+  }
+  const eigrpRid = (st) => st.eigrp.cfgRid || ridCandidate(st) || "0.0.0.0";
+  function eigrpOn(st, k) {
+    const c = st.ifs[k], e = st.eigrp;
+    if (!e || !c || !c.ip || c.vrf || !linkUp(st, k)) return false;
+    return e.networks.some((n) => wildMatch(c.ip.addr, n.addr, n.wild));
+  }
+  function eigrpPassive(st, k) {
+    const e = st.eigrp;
+    return e.passiveDefault ? !e.nonPassive.includes(k) : e.passive.includes(k);
+  }
+  const eigrpIfs = (st) => Object.keys(st.ifs).sort(ifSortRun).filter((k) => eigrpOn(st, k));
+  // 自分のネットワーク（network に入ったインタフェースの直結。passive のインタフェースも経路としては流す）
+  function eigrpOwn(st) {
+    return eigrpIfs(st).map((k) => { const c = st.ifs[k], len = ifLen(c); return { net: netOf(c.ip.addr, len), len, bw: eBw(st, k), dly: eDly(st, k), ifk: k }; });
+  }
+  function eigrpNbrs(st) {
+    const out = [];
+    if (!st.eigrp) return out;
+    Object.keys(st.links).sort(ifSortBrief).forEach((k) => {
+      const p = st.links[k].eigrp;
+      if (!p || !eigrpOn(st, k) || eigrpPassive(st, k)) return;
+      const c = st.ifs[k], len = ifLen(c);
+      let fail = null;
+      if (p.asn !== st.eigrp.asn) fail = "as"; // AS 番号が違うと hello を無視する
+      else if (!inNet(p.ip, netOf(c.ip.addr, len), len)) fail = "subnet";
+      out.push({ k, p, fail, up: !fail });
+    });
+    return out;
+  }
+  // トポロジテーブル: 宛先ごとに、隣ごとの FD（自分からの距離）と RD（隣が知らせてきた距離）
+  function eigrpTopo(st) {
+    if (!st.eigrp) return [];
+    const map = new Map();
+    const add = (x) => { const key = x.net + "/" + x.len; if (!map.has(key)) map.set(key, { net: x.net, len: x.len, paths: [] }); map.get(key).paths.push(x); };
+    eigrpOwn(st).forEach((r) => add({ net: r.net, len: r.len, conn: true, ifk: r.ifk, fd: eMetric(r.bw, r.dly), rd: 0, bw: r.bw, dly: r.dly }));
+    eigrpNbrs(st).filter((n) => n.up).forEach((n) => (n.p.routes || []).forEach((r) => {
+      const bw = Math.min(r.bw, eBw(st, n.k)), dly = r.dly + eDly(st, n.k);
+      add({ net: r.net, len: r.len, ip: n.p.ip, ifk: n.k, fd: eMetric(bw, dly), rd: eMetric(r.bw, r.dly), bw, dly });
+    }));
+    return [...map.values()].map((t) => {
+      const conn = t.paths.find((p) => p.conn);
+      const fd = conn ? conn.fd : Math.min(...t.paths.map((p) => p.fd));
+      const succ = conn ? [conn] : t.paths.filter((p) => p.fd === fd);
+      const fs = conn ? [] : t.paths.filter((p) => p.fd !== fd && p.rd < fd); // フィージブルサクセサ: RD ＜ サクセサの FD
+      return Object.assign(t, { fd, succ, fs });
+    }).sort((a, b) => ip2n(a.net) - ip2n(b.net) || a.len - b.len);
+  }
+  function eigrpRoutes(st) {
+    return eigrpTopo(st).filter((t) => !t.succ[0].conn)
+      .map((t) => ({ code: "D", net: t.net, len: t.len, ad: 90, metric: t.fd, via: t.succ.map((p) => ({ ip: p.ip, ifk: p.ifk })), bw: t.succ[0].bw, dly: t.succ[0].dly }));
+  }
+  // network の書き方: クラスフル（10.0.0.0）とワイルドカード付き
+  const wildLen = (wild) => maskLen(n2ip(2 ** 32 - 1 - ip2n(wild)));
+  const eNetText = (n) => (n.classful ? n.addr : n.addr + " " + n.wild);
+  function eNet(c, addr, wild) {
+    const e = c.st.eigrp;
+    const classful = wild == null;
+    const w = classful ? lenMask(classfulLen(addr)).replace(/\d+/g, (x) => 255 - +x) : wild;
+    const a = n2ip((ip2n(addr) & ~ip2n(w)) >>> 0);
+    if (!e.networks.some((n) => n.addr === a && n.wild === w)) e.networks.push({ addr: a, wild: w, classful });
+  }
+  function eNetDel(c, addr, wild) {
+    const e = c.st.eigrp;
+    const w = wild == null ? lenMask(classfulLen(addr)).replace(/\d+/g, (x) => 255 - +x) : wild;
+    const a = n2ip((ip2n(addr) & ~ip2n(w)) >>> 0);
+    const i = e.networks.findIndex((n) => n.addr === a && n.wild === w);
+    if (i < 0) { c.out(["%EIGRP: Network " + addr + " not configured"]); return; }
+    e.networks.splice(i, 1);
+  }
+
+  function showEigrpNbr(st) {
+    if (!st.eigrp) return [];
+    const out = ["EIGRP-IPv4 Neighbors for AS(" + st.eigrp.asn + ")",
+      "H   Address                 Interface              Hold Uptime   SRTT   RTO  Q  Seq",
+      "                                                   (sec)         (ms)       Cnt Num"];
+    eigrpNbrs(st).filter((n) => n.up).forEach((n, i) =>
+      out.push(pad(i, 4) + pad(n.p.ip, 24) + pad(n.k, 23) + String(11 + (i % 3)).padStart(4) + " " + pad(age(st, "eigrp" + n.k + n.p.ip), 9) + String(1).padStart(4) + String(100).padStart(6) + "  0  " + (4 + i)));
+    return out;
+  }
+  function showEigrpTopo(st, all) {
+    if (!st.eigrp) return [];
+    const out = ["EIGRP-IPv4 Topology Table for AS(" + st.eigrp.asn + ")/ID(" + eigrpRid(st) + ")",
+      "Codes: P - Passive, A - Active, U - Update, Q - Query, R - Reply,", "       r - reply Status, s - sia Status", ""];
+    eigrpTopo(st).forEach((t) => {
+      out.push("P " + t.net + "/" + t.len + ", " + t.succ.length + " successors, FD is " + t.fd);
+      const shown = all ? t.paths.slice().sort((a, b) => a.fd - b.fd) : t.succ.concat(t.fs);
+      shown.forEach((p) => out.push(p.conn ? "        via Connected, " + longIf(p.ifk) : "        via " + p.ip + " (" + p.fd + "/" + p.rd + "), " + longIf(p.ifk)));
+    });
+    return out;
+  }
+  function showEigrpInt(st) {
+    if (!st.eigrp) return [];
+    const out = ["EIGRP-IPv4 Interfaces for AS(" + st.eigrp.asn + ")",
+      "                              Xmit Queue   PeerQ        Mean   Pacing Time   Multicast    Pending",
+      "Interface              Peers  Un/Reliable  Un/Reliable  SRTT   Un/Reliable   Flow Timer   Routes"];
+    eigrpIfs(st).filter((k) => !eigrpPassive(st, k)).forEach((k) => {
+      const n = eigrpNbrs(st).filter((x) => x.k === k && x.up).length;
+      out.push(pad(k, 23) + String(n).padStart(5) + "        0/0       0/0" + String(n ? 1 : 0).padStart(12) + "       0/0" + String(n ? 50 : 0).padStart(13) + String(0).padStart(12));
+    });
+    return out;
+  }
+  function eigrpProtoLines(st) {
+    const e = st.eigrp;
+    const out = ['Routing Protocol is "eigrp ' + e.asn + '"', "  Outgoing update filter list for all interfaces is not set", "  Incoming update filter list for all interfaces is not set",
+      "  Default networks flagged in outgoing updates", "  Default networks accepted from incoming updates", "  EIGRP-IPv4 Protocol for AS(" + e.asn + ")",
+      "    Metric weight K1=1, K2=0, K3=1, K4=0, K5=0", "    Soft SIA disabled", "    NSF-aware route hold timer is 240", "    Router-ID: " + eigrpRid(st),
+      "    Topology : 0 (base)", "      Active Timer: 3 min", "      Distance: internal 90 external 170", "      Maximum path: 4", "      Maximum hopcount 100", "      Maximum metric variance 1", "",
+      "  Automatic Summarization: " + (e.autoSum ? "enabled" : "disabled"), "  Maximum path: 4", "  Routing for Networks:"];
+    e.networks.forEach((n) => { const l = wildLen(n.wild); out.push("    " + (n.classful ? n.addr : l != null ? n.addr + "/" + l : n.addr + " " + n.wild)); });
+    const pas = Object.keys(st.ifs).sort(ifSortBrief).filter((k) => !k.startsWith("Lo") && eigrpPassive(st, k));
+    if (pas.length) out.push("  Passive Interface(s):", ...pas.map((k) => "    " + longIf(k)));
+    out.push("  Routing Information Sources:", "    Gateway         Distance      Last Update");
+    eigrpNbrs(st).filter((n) => n.up).forEach((n) => out.push("    " + pad(n.p.ip, 16) + String(90).padStart(8) + "      " + age(st, "eigrp" + n.k + n.p.ip)));
+    out.push("  Distance: internal 90 external 170", "");
+    return out;
+  }
+  function eigrpRunLines(st) {
+    const e = st.eigrp;
+    if (!e) return [];
+    const out = ["router eigrp " + e.asn];
+    e.networks.forEach((n) => out.push(" network " + eNetText(n)));
+    if (e.autoSum) out.push(" auto-summary");
+    if (e.passiveDefault) out.push(" passive-interface default", ...e.nonPassive.sort(ifSortBrief).map((k) => " no passive-interface " + longIf(k)));
+    else out.push(...e.passive.sort(ifSortBrief).map((k) => " passive-interface " + longIf(k)));
+    if (e.cfgRid) out.push(" eigrp router-id " + e.cfgRid);
+    out.push("!");
+    return out;
+  }
+  function eigrpLogs(st, log) {
+    if (st.eigrp) st.lastEasn = st.eigrp.asn;
+    const now = new Map();
+    eigrpNbrs(st).forEach((n) => { if (n.up) now.set(n.k + "|" + n.p.ip, n); });
+    now.forEach((n, key) => {
+      if (st.eigrpUp.has(key)) return;
+      log("%DUAL-5-NBRCHANGE: EIGRP-IPv4 " + st.eigrp.asn + ": Neighbor " + n.p.ip + " (" + longIf(n.k) + ") is up: new adjacency");
+      st.eigrpUp.add(key);
+    });
+    [...st.eigrpUp].forEach((key) => {
+      if (now.has(key)) return;
+      const [k, ip] = key.split("|");
+      log("%DUAL-5-NBRCHANGE: EIGRP-IPv4 " + st.lastEasn + ": Neighbor " + ip + " (" + longIf(k) + ") is down: " + (!st.eigrp || !linkUp(st, k) ? "interface down" : eigrpPassive(st, k) ? "interface passive" : "holding time expired"));
+      st.eigrpUp.delete(key);
+    });
+  }
+
+  const EIGRP_DEFS = [
+    ["user priv", "show ip eigrp neighbors", (c) => c.out(showEigrpNbr(c.st)), "rt"],
+    ["user priv", "show ip eigrp topology", (c) => c.out(showEigrpTopo(c.st)), "rt"],
+    ["user priv", "show ip eigrp topology all-links", (c) => c.out(showEigrpTopo(c.st, true)), "rt"],
+    ["user priv", "show ip eigrp interfaces", (c) => c.out(showEigrpInt(c.st)), "rt"],
+    ["config", "router eigrp <easn>", (c) => {
+      if (c.st.eigrp && c.st.eigrp.asn !== c.args[0]) { c.out(["% 演習では EIGRP の AS は1つだけ使える（いまは AS " + c.st.eigrp.asn + "）"]); return; }
+      if (!c.st.eigrp) c.st.eigrp = newEigrp(c.args[0]);
+      c.st.mode = "reigrp"; c.st.ctx = null;
+    }, "rt"],
+    ["config", "no router eigrp <easn>", (c) => { if (c.st.eigrp && c.st.eigrp.asn === c.args[0]) c.st.eigrp = null; }, "rt"],
+    ["reigrp", "network <ip>", (c) => eNet(c, c.args[0], null), "rt"],
+    ["reigrp", "network <ip> <wild>", (c) => eNet(c, c.args[0], c.args[1]), "rt"],
+    ["reigrp", "no network <ip>", (c) => eNetDel(c, c.args[0], null), "rt"],
+    ["reigrp", "no network <ip> <wild>", (c) => eNetDel(c, c.args[0], c.args[1]), "rt"],
+    ["reigrp", "passive-interface <if>", (c) => {
+      const e = c.st.eigrp, k = c.args[0];
+      if (e.passiveDefault) e.nonPassive = e.nonPassive.filter((x) => x !== k);
+      else if (!e.passive.includes(k)) e.passive.push(k);
+    }, "rt"],
+    ["reigrp", "no passive-interface <if>", (c) => {
+      const e = c.st.eigrp, k = c.args[0];
+      if (e.passiveDefault) { if (!e.nonPassive.includes(k)) e.nonPassive.push(k); }
+      else e.passive = e.passive.filter((x) => x !== k);
+    }, "rt"],
+    ["reigrp", "passive-interface default", (c) => { const e = c.st.eigrp; e.passiveDefault = true; e.nonPassive = []; e.passive = []; }, "rt"],
+    ["reigrp", "no passive-interface default", (c) => { const e = c.st.eigrp; e.passiveDefault = false; e.nonPassive = []; e.passive = []; }, "rt"],
+    ["reigrp", "eigrp router-id <ip>", (c) => (c.st.eigrp.cfgRid = c.args[0]), "rt"],
+    ["reigrp", "no eigrp router-id", (c) => (c.st.eigrp.cfgRid = null), "rt"],
+    ["reigrp", "auto-summary", (c) => (c.st.eigrp.autoSum = true), "rt"],
+    ["reigrp", "no auto-summary", (c) => (c.st.eigrp.autoSum = false), "rt"],
+    ["if", "bandwidth <bwk>", (c) => ospfOnIfs(c, (i) => (i.bw = c.args[0])), "rt"],
+    ["if", "no bandwidth", (c) => ospfOnIfs(c, (i) => (i.bw = null)), "rt"],
+    ["if", "delay <dly>", (c) => ospfOnIfs(c, (i) => (i.dly = c.args[0])), "rt"],
+    ["if", "no delay", (c) => ospfOnIfs(c, (i) => (i.dly = null)), "rt"],
+  ];
+  ROUTER_DEFS.push(...EIGRP_DEFS);
+
+
+  // ---------------------------------------------------------------- ルータ: HSRP のトラッキング
+  // track の対象が落ちていれば、その分だけ優先度を下げる
+  const trackUp = (st, n) => { const t = st.tracks[n]; return !t || linkUp(st, t.ifk); };
+  function hsrpPrio(st, cfg) {
+    let p = cfg.prio != null ? cfg.prio : 100;
+    Object.keys(cfg.track || {}).forEach((n) => { if (!trackUp(st, +n)) p -= cfg.track[n]; });
+    return Math.max(0, p);
+  }
+  function showTrack(st) {
+    const out = [];
+    Object.keys(st.tracks).map(Number).sort((a, b) => a - b).forEach((n) => {
+      const t = st.tracks[n], up = linkUp(st, t.ifk);
+      out.push("Track " + n, "  Interface " + longIf(t.ifk) + " line-protocol", "  Line protocol is " + (up ? "Up" : "Down"),
+        "    " + t.changes + " change" + (t.changes === 1 ? "" : "s") + ", last change " + age(st, "track" + n + ":" + t.changes));
+      const users = [];
+      Object.keys(st.ifs).sort(ifSortBrief).forEach((k) => Object.keys(st.ifs[k].standby || {}).forEach((g) => {
+        if ((st.ifs[k].standby[g].track || {})[n] != null) users.push("    HSRP " + longIf(k) + " " + g);
+      }));
+      if (users.length) out.push("  Tracked by:", ...users);
+    });
+    return out;
+  }
+  function trackLogs(st, log) {
+    Object.keys(st.tracks).forEach((n) => {
+      const t = st.tracks[n], up = linkUp(st, t.ifk);
+      if (t.last != null && t.last !== up) {
+        log("%TRACK-6-STATE: " + n + " interface " + t.ifk + " line-protocol " + (up ? "Down -> Up" : "Up -> Down"));
+        t.changes++;
+      }
+      t.last = up;
+    });
+  }
+  const TRACK_DEFS = [
+    ["user priv", "show track", (c) => c.out(showTrack(c.st)), "rt"],
+    ["config", "track <tobj> interface <if> line-protocol", (c) => {
+      const n = c.args[0];
+      c.st.tracks[n] = Object.assign(c.st.tracks[n] || { changes: 0, last: null }, { ifk: c.args[1] });
+      c.st.mode = "track"; c.st.ctx = n;
+    }, "rt"],
+    ["config", "no track <tobj>", (c) => delete c.st.tracks[c.args[0]], "rt"],
+    ["if", "standby <hgrp> track <tobj> decrement <hprio>", (c) => ospfOnIfs(c, (i) => {
+      const s = (i.standby[c.args[0]] = i.standby[c.args[0]] || {});
+      s.track = Object.assign(s.track || {}, { [c.args[1]]: c.args[2] });
+    }), "rt"],
+    ["if", "standby <hgrp> track <tobj>", (c) => ospfOnIfs(c, (i) => {
+      const s = (i.standby[c.args[0]] = i.standby[c.args[0]] || {});
+      s.track = Object.assign(s.track || {}, { [c.args[1]]: 10 }); // decrement を書かなければ 10
+    }), "rt"],
+    ["if", "no standby <hgrp> track <tobj>", (c) => ospfOnIfs(c, (i) => { const s = i.standby[c.args[0]]; if (s && s.track) delete s.track[c.args[1]]; }), "rt"],
+  ];
+  ROUTER_DEFS.push(...TRACK_DEFS);
+
+
+  // ---------------------------------------------------------------- ルータ: QoS（MQC）と CoPP
+  const DSCP_NAMES = { default: 0, ef: 46, af11: 10, af12: 12, af13: 14, af21: 18, af22: 20, af23: 22, af31: 26, af32: 28, af33: 30, af41: 34, af42: 36, af43: 38,
+    cs0: 0, cs1: 8, cs2: 16, cs3: 24, cs4: 32, cs5: 40, cs6: 48, cs7: 56 };
+  function dscpVal(t) {
+    const s = String(t).toLowerCase();
+    if (/^\d+$/.test(s)) return +s <= 63 ? +s : null;
+    return DSCP_NAMES[s] != null ? DSCP_NAMES[s] : null;
+  }
+  // 表示に使う名前（ef・af31・cs5 など。名前のない値は数字）
+  function dscpName(v) {
+    const n = Object.keys(DSCP_NAMES).find((k) => DSCP_NAMES[k] === v && k !== "cs0");
+    return n || String(v);
+  }
+  const fmtBps = (bps) => (bps >= 1000000 && bps % 1000000 === 0 ? bps / 1000000 + " Mbps" : bps >= 1000 && bps % 1000 === 0 ? bps / 1000 + " kbps" : bps + " bps");
+  const ifKbps = (st, k) => (st.ifs[k] && st.ifs[k].bw) || 1000000;
+  function pmapClasses(P) {
+    const cs = P.classes.filter((c) => c.name !== "class-default");
+    const d = P.classes.find((c) => c.name === "class-default") || { name: "class-default", implicit: true };
+    return cs.concat([d]);
+  }
+  function cmapHit(st, name, pkt) {
+    const cm = st.cmaps[name];
+    if (!cm || !cm.matches.length) return false;
+    const hit = (m) => (m.kind === "any" ? true : m.kind === "acl" ? !!findAcl(st, m.ref) && aclEval(st, m.ref, pkt).permit : m.vals.includes(pkt.dscp || 0));
+    return cm.type === "match-any" ? cm.matches.some(hit) : cm.matches.every(hit);
+  }
+  // パケットがポリシーのどのクラスに入るか（上のクラスから順に見て、どれにも入らなければ class-default）
+  function classify(st, pm, pkt) {
+    const P = st.pmaps[pm];
+    if (!P) return null;
+    return pmapClasses(P).find((cl) => cl.name === "class-default" || cmapHit(st, cl.name, pkt));
+  }
+  const hasQueueing = (P) => P.classes.some((c) => c.prio || c.bw || c.fq);
+  function actionLines(cl, forRun) {
+    const out = [];
+    if (cl.setDscp != null) out.push("set dscp " + dscpName(cl.setDscp));
+    if (cl.prio) out.push(cl.prio.pct ? "priority percent " + cl.prio.pct : cl.prio.kbps ? "priority " + cl.prio.kbps : "priority");
+    if (cl.bw) out.push(cl.bw.rem ? "bandwidth remaining percent " + cl.bw.rem : cl.bw.pct ? "bandwidth percent " + cl.bw.pct : "bandwidth " + cl.bw.kbps);
+    if (cl.fq) out.push("fair-queue");
+    if (cl.police) out.push("police " + cl.police.rate + " conform-action " + cl.police.conform + " exceed-action " + cl.police.exceed);
+    if (cl.drop) out.push("drop");
+    return forRun ? out : out;
+  }
+  function qosHeadLines(st) {
+    const out = [];
+    Object.keys(st.cmaps).forEach((n) => {
+      const cm = st.cmaps[n];
+      out.push("class-map " + cm.type + " " + n);
+      cm.matches.forEach((m) => out.push(" match " + (m.kind === "any" ? "any" : m.kind === "acl" ? "access-group " + (/^\d+$/.test(m.ref) ? m.ref : "name " + m.ref) : "dscp " + m.vals.map(dscpName).join(" "))));
+      out.push("!");
+    });
+    Object.keys(st.pmaps).forEach((n) => {
+      out.push("policy-map " + n);
+      pmapClasses(st.pmaps[n]).filter((cl) => !cl.implicit).forEach((cl) => { out.push(" class " + cl.name); actionLines(cl, true).forEach((l) => out.push("  " + l)); });
+      out.push("!");
+    });
+    return out;
+  }
+  const cpLines = (st) => (st.cpPolicy ? ["control-plane", " service-policy input " + st.cpPolicy, "!"] : []);
+
+  function showClassMap(st) {
+    const out = [];
+    Object.keys(st.cmaps).forEach((n, i) => {
+      const cm = st.cmaps[n];
+      out.push(" Class Map " + cm.type + " " + n + " (id " + (i + 1) + ")");
+      cm.matches.forEach((m) => out.push("   Match " + (m.kind === "any" ? "any " : m.kind === "acl" ? "access-group " + (/^\d+$/.test(m.ref) ? m.ref : "name " + m.ref) : "  dscp " + m.vals.map((v) => dscpName(v) + " (" + v + ")").join(" "))));
+      out.push("");
+    });
+    out.push(" Class Map match-any class-default (id 0)", "   Match any ", "");
+    return out;
+  }
+  function showPolicyMap(st, only) {
+    const names = only ? [only] : Object.keys(st.pmaps);
+    if (only && !st.pmaps[only]) return ["% policy-map " + only + " not configured"]; // 演習用の表示
+    const out = [];
+    names.forEach((n) => {
+      out.push("  Policy Map " + n);
+      pmapClasses(st.pmaps[n]).filter((cl) => !cl.implicit).forEach((cl) => {
+        out.push("    Class " + cl.name);
+        if (cl.setDscp != null) out.push("      set dscp " + dscpName(cl.setDscp));
+        if (cl.prio) out.push(cl.prio.pct ? "      priority " + cl.prio.pct + " (%)" : cl.prio.kbps ? "      priority " + cl.prio.kbps + " (kbps)" : "      priority");
+        if (cl.bw) out.push(cl.bw.rem ? "      bandwidth remaining " + cl.bw.rem + " (%)" : cl.bw.pct ? "      bandwidth " + cl.bw.pct + " (%)" : "      bandwidth " + cl.bw.kbps + " (kbps)");
+        if (cl.fq) out.push("      fair-queue");
+        if (cl.police) out.push("      police cir " + cl.police.rate + " bc " + Math.max(1500, Math.floor(cl.police.rate / 32)), "        conform-action " + cl.police.conform, "        exceed-action " + cl.police.exceed);
+        if (cl.drop) out.push("      drop");
+      });
+      out.push("");
+    });
+    return out;
+  }
+  // CoPP のカウンタ: 演習の「通信」（lab.flows）を、クラスに当てはめて数える
+  function cpCounters(st) {
+    const cnt = {};
+    if (!st.cpPolicy || !st.pmaps[st.cpPolicy]) return cnt;
+    (st.flows || []).filter((f) => f.cp).forEach((f) => {
+      const cl = classify(st, st.cpPolicy, flowPkt(f));
+      const pk = f.bps ? 2500 : 20, by = pk * (f.bps ? 100 : 60);
+      const x = (cnt[cl.name] = cnt[cl.name] || { pk: 0, by: 0, cpk: 0, cby: 0, epk: 0, eby: 0, rate: 0, drop: 0 });
+      x.pk += pk; x.by += by; x.rate += f.bps || 1000;
+      if (cl.drop) { x.drop += f.bps || 1000; return; }
+      if (cl.police) {
+        const ratio = f.bps && f.bps > cl.police.rate ? cl.police.rate / f.bps : 1;
+        const c = Math.round(pk * ratio);
+        x.cpk += c; x.cby += c * (by / pk); x.epk += pk - c; x.eby += (pk - c) * (by / pk);
+        if (cl.police.exceed === "drop") x.drop += Math.max(0, (f.bps || 0) - cl.police.rate);
+      }
+    });
+    return cnt;
+  }
+  function policyStatLines(st, pm, counters, kbps) {
+    const out = [];
+    const P = st.pmaps[pm];
+    if (P.classes.some((c) => c.prio)) out.push("    queue stats for all priority classes:", "      Queueing", "      queue limit 512 packets", "      (queue depth/total drops/no-buffer drops) 0/0/0", "      (pkts output/bytes output) 0/0", "");
+    pmapClasses(P).forEach((cl) => {
+      const cm = st.cmaps[cl.name];
+      const x = counters[cl.name] || { pk: 0, by: 0, cpk: 0, cby: 0, epk: 0, eby: 0, rate: 0, drop: 0 };
+      out.push("    Class-map: " + cl.name + " (" + (cl.name === "class-default" ? "match-any" : cm ? cm.type : "match-all") + ")",
+        "      " + x.pk + " packets, " + x.by + " bytes", "      5 minute offered rate " + x.rate + " bps, drop rate " + x.drop + " bps");
+      if (cl.name === "class-default") out.push("      Match: any ");
+      else if (!cm) out.push("      Match: (class-map がない)");
+      else cm.matches.forEach((m) => out.push("      Match: " + (m.kind === "any" ? "any " : m.kind === "acl" ? "access-group " + (/^\d+$/.test(m.ref) ? m.ref : "name " + m.ref) : " dscp " + m.vals.map((v) => dscpName(v) + " (" + v + ")").join(" "))));
+      if (cl.prio) {
+        const k = cl.prio.pct ? Math.floor((kbps * cl.prio.pct) / 100) : cl.prio.kbps || kbps;
+        out.push("      Priority: " + (cl.prio.pct ? cl.prio.pct + "% (" + k + " kbps)" : k + " kbps") + ", burst bytes " + Math.floor(k * 25) + ", b/w exceed drops: 0");
+      }
+      if (cl.bw || cl.fq) {
+        out.push("      Queueing", "      queue limit 64 packets", "      (queue depth/total drops/no-buffer drops" + (cl.fq ? "/flowdrops) 0/0/0/0" : ") 0/0/0"), "      (pkts output/bytes output) 0/0");
+        if (cl.bw) out.push(cl.bw.rem ? "      bandwidth remaining " + cl.bw.rem + "%" : cl.bw.pct ? "      bandwidth " + cl.bw.pct + "% (" + Math.floor((kbps * cl.bw.pct) / 100) + " kbps)" : "      bandwidth " + cl.bw.kbps + " kbps");
+        if (cl.fq) out.push("      Fair-queue: per-flow queue limit 16 packets");
+      }
+      if (cl.setDscp != null) out.push("      QoS Set", "        dscp " + dscpName(cl.setDscp), "          Packets marked 0");
+      if (cl.police) {
+        out.push("      police:", "          cir " + cl.police.rate + " bps, bc " + Math.max(1500, Math.floor(cl.police.rate / 32)) + " bytes",
+          "        conformed " + x.cpk + " packets, " + x.cby + " bytes; actions:", "          " + cl.police.conform,
+          "        exceeded " + x.epk + " packets, " + x.eby + " bytes; actions:", "          " + cl.police.exceed,
+          "        conformed " + Math.min(x.rate, cl.police.rate) + " bps, exceeded " + Math.max(0, x.rate - cl.police.rate) + " bps");
+      }
+      if (cl.drop) out.push("      drop");
+      out.push("");
+    });
+    return out;
+  }
+  function showPmapCp(st) {
+    if (!st.cpPolicy) return [];
+    if (!st.pmaps[st.cpPolicy]) return [" Control Plane ", "", "  Service-policy input: " + st.cpPolicy + " (policy-map がない)"];
+    return [" Control Plane ", "", "  Service-policy input: " + st.cpPolicy, ""].concat(policyStatLines(st, st.cpPolicy, cpCounters(st), 1000000));
+  }
+  function showPmapIf(st, only) {
+    const out = [];
+    Object.keys(st.ifs).sort(ifSortBrief).filter((k) => !only || k === only).forEach((k) => {
+      const c = st.ifs[k];
+      if (!c.spIn && !c.spOut) return;
+      out.push(" " + longIf(k), "");
+      [["input", c.spIn], ["output", c.spOut]].forEach(([dir, pm]) => {
+        if (!pm || !st.pmaps[pm]) return;
+        out.push("  Service-policy " + dir + ": " + pm, "", ...policyStatLines(st, pm, {}, ifKbps(st, k)));
+      });
+    });
+    return out;
+  }
+  // 付けてよいポリシーか（付ける場所ごとの決まり。メッセージは演習用に日本語）
+  function attachErr(st, pm, where, k) {
+    const P = st.pmaps[pm];
+    if (!P) return "policy map " + pm + " not configured";
+    if (where === "cp" && hasQueueing(P)) return "% control-plane のポリシーには priority・bandwidth・fair-queue（キューの設定）は使えない（演習用の表示）";
+    if (where === "input" && hasQueueing(P)) return "% priority・bandwidth・fair-queue は output でしか使えない。入ってくる向き（input）ではキューを作れない（演習用の表示）";
+    if (where === "output") {
+      const kbps = ifKbps(st, k);
+      const sum = P.classes.reduce((a, cl) => a + (cl.prio ? (cl.prio.pct ? (kbps * cl.prio.pct) / 100 : cl.prio.kbps || 0) : 0) + (cl.bw && !cl.bw.rem ? (cl.bw.pct ? (kbps * cl.bw.pct) / 100 : cl.bw.kbps) : 0), 0);
+      if (sum > kbps) return "% " + longIf(k) + " の帯域（" + kbps + " kbps）より、priority と bandwidth の合計（" + Math.round(sum) + " kbps）が大きい（演習用の表示）";
+    }
+    return null;
+  }
+  function pmapAction(c, fn) {
+    const P = c.st.pmaps[c.st.ctx.pm];
+    const cl = P.classes.find((x) => x.name === c.st.ctx.cls);
+    const err = fn(cl);
+    if (err) c.out([err]);
+  }
+  const notInDefault = (cl, what) => (cl.name === "class-default" && what === "priority" ? "% priority は class-default には書けない（演習用の表示）" : null);
+  const flowPkt = (f) => ({ src: f.src, dst: f.dst, proto: f.proto, dport: f.dport, dscp: f.dscp || 0 });
+  // CoPP: ルータ宛ての通信が、control-plane のポリシーでどう扱われるか
+  function coppEval(st, f) {
+    if (!st.cpPolicy || !st.pmaps[st.cpPolicy]) return { ok: true, note: "CoPP がないので、そのまま CPU に届く", cls: null };
+    const cl = classify(st, st.cpPolicy, flowPkt(f));
+    const tag = "クラス " + cl.name;
+    if (cl.drop || (cl.police && cl.police.conform === "drop")) return { ok: false, why: tag + " で捨てられた", cls: cl };
+    if (cl.police) {
+      if (f.bps && f.bps > cl.police.rate) return { ok: true, note: tag + " の police で " + fmtBps(cl.police.rate) + " までに絞られ、超えた分は" + (cl.police.exceed === "drop" ? "捨てられる" : "そのまま通る"), cls: cl, limited: cl.police.exceed === "drop" };
+      return { ok: true, note: tag + "（police の範囲内）", cls: cl };
+    }
+    return { ok: true, note: tag + (f.bps ? "。量を絞っていないので、そのまま CPU に届く" : ""), cls: cl };
+  }
+  const coppOf = (st, name) => { const f = (st.flows || []).find((x) => x.name === name); return f ? coppEval(st, f) : { ok: false }; };
+
+  const QOS_DEFS = [
+    ["user priv", "show class-map", (c) => c.out(showClassMap(c.st)), "rt"],
+    ["user priv", "show policy-map", (c) => c.out(showPolicyMap(c.st)), "rt"],
+    ["user priv", "show policy-map control-plane", (c) => c.out(showPmapCp(c.st)), "rt"],
+    ["user priv", "show policy-map interface", (c) => c.out(showPmapIf(c.st)), "rt"],
+    ["user priv", "show policy-map interface <if>", (c) => c.out(showPmapIf(c.st, c.args[0])), "rt"],
+    ["user priv", "show policy-map <word>", (c) => c.out(showPolicyMap(c.st, c.args[0])), "rt"],
+
+    ["config", "class-map <word>", (c) => qosCmap(c, null), "rt"],
+    ["config", "class-map (match-all|match-any) <word>", (c) => qosCmap(c, c.cmd.ctx.split(" ")[1]), "rt"],
+    ["config", "no class-map <word>", (c) => {
+      const used = Object.keys(c.st.pmaps).find((p) => c.st.pmaps[p].classes.some((cl) => cl.name === c.args[0]));
+      if (used) { c.out(["Class-map " + c.args[0] + " is being used"]); return; }
+      delete c.st.cmaps[c.args[0]];
+    }, "rt"],
+    ["cmap", "match access-group name <word>", (c) => cmAdd(c, { kind: "acl", ref: c.args[0] }), "rt"],
+    ["cmap", "match access-group <num>", (c) => cmAdd(c, { kind: "acl", ref: String(c.args[0]) }), "rt"],
+    ["cmap", "match (dscp|ip dscp) <dscpl>", (c) => cmAdd(c, { kind: "dscp", vals: c.args[0] }), "rt"],
+    ["cmap", "match any", (c) => cmAdd(c, { kind: "any" }), "rt"],
+    ["cmap", "no match access-group name <word>", (c) => cmDel(c, (m) => m.kind === "acl" && m.ref === c.args[0]), "rt"],
+    ["cmap", "no match access-group <num>", (c) => cmDel(c, (m) => m.kind === "acl" && m.ref === String(c.args[0])), "rt"],
+    ["cmap", "no match (dscp|ip dscp) <dscpl>", (c) => cmDel(c, (m) => m.kind === "dscp" && m.vals.join() === c.args[0].join()), "rt"],
+    ["cmap", "no match any", (c) => cmDel(c, (m) => m.kind === "any"), "rt"],
+    ["cmap pmap", "description <line>", () => {}, "rt"],
+
+    ["config", "policy-map <word>", (c) => {
+      if (!c.st.pmaps[c.args[0]]) c.st.pmaps[c.args[0]] = { classes: [] };
+      c.st.mode = "pmap"; c.st.ctx = c.args[0];
+    }, "rt"],
+    ["config", "no policy-map <word>", (c) => {
+      const n = c.args[0];
+      if (c.st.cpPolicy === n || Object.values(c.st.ifs).some((i) => i.spIn === n || i.spOut === n)) { c.out(["Policy map " + n + " is in use"]); return; }
+      delete c.st.pmaps[n];
+    }, "rt"],
+    ["pmap", "class <word>", (c) => {
+      const n = c.args[0], P = c.st.pmaps[c.st.ctx];
+      if (n !== "class-default" && !c.st.cmaps[n]) { c.out(["% class-map " + n + " not configured"]); return; }
+      if (!P.classes.some((x) => x.name === n)) P.classes.push({ name: n });
+      c.st.mode = "pmapc"; c.st.ctx = { pm: c.st.ctx, cls: n };
+    }, "rt"],
+    ["pmap", "no class <word>", (c) => { const P = c.st.pmaps[c.st.ctx]; P.classes = P.classes.filter((x) => x.name !== c.args[0]); }, "rt"],
+    ["pmapc", "police <bps> conform-action (transmit|drop) exceed-action (transmit|drop)", (c) => polSet(c, 0), "rt"],
+    ["pmapc", "police cir <bps> conform-action (transmit|drop) exceed-action (transmit|drop)", (c) => polSet(c, 1), "rt"],
+    ["pmapc", "police <bps>", (c) => pmapAction(c, (cl) => { cl.police = { rate: c.args[0], conform: "transmit", exceed: "drop" }; }), "rt"],
+    ["pmapc", "police cir <bps>", (c) => pmapAction(c, (cl) => { cl.police = { rate: c.args[0], conform: "transmit", exceed: "drop" }; }), "rt"],
+    ["pmapc", "no police", (c) => pmapAction(c, (cl) => { cl.police = null; }), "rt"],
+    ["pmapc", "drop", (c) => pmapAction(c, (cl) => { cl.drop = true; }), "rt"],
+    ["pmapc", "no drop", (c) => pmapAction(c, (cl) => { cl.drop = false; }), "rt"],
+    ["pmapc", "set (dscp|ip dscp) <dscp>", (c) => pmapAction(c, (cl) => { cl.setDscp = c.args[0]; }), "rt"],
+    ["pmapc", "no set (dscp|ip dscp) <dscp>", (c) => pmapAction(c, (cl) => { cl.setDscp = null; }), "rt"],
+    ["pmapc", "priority", (c) => pmapAction(c, (cl) => qPrio(cl, {})), "rt"],
+    ["pmapc", "priority <kbps>", (c) => pmapAction(c, (cl) => qPrio(cl, { kbps: c.args[0] })), "rt"],
+    ["pmapc", "priority percent <pct>", (c) => pmapAction(c, (cl) => qPrio(cl, { pct: c.args[0] })), "rt"],
+    ["pmapc", "no priority", (c) => pmapAction(c, (cl) => { cl.prio = null; }), "rt"],
+    ["pmapc", "bandwidth <kbps>", (c) => pmapAction(c, (cl) => qBw(cl, { kbps: c.args[0] })), "rt"],
+    ["pmapc", "bandwidth percent <pct>", (c) => pmapAction(c, (cl) => qBw(cl, { pct: c.args[0] })), "rt"],
+    ["pmapc", "bandwidth remaining percent <pct>", (c) => pmapAction(c, (cl) => qBw(cl, { rem: c.args[0] })), "rt"],
+    ["pmapc", "no bandwidth", (c) => pmapAction(c, (cl) => { cl.bw = null; }), "rt"],
+    ["pmapc", "fair-queue", (c) => pmapAction(c, (cl) => { cl.fq = true; }), "rt"],
+    ["pmapc", "no fair-queue", (c) => pmapAction(c, (cl) => { cl.fq = false; }), "rt"],
+    ["pmapc", "exit", (c) => { c.st.mode = "pmap"; c.st.ctx = c.st.ctx.pm; }, "rt"],
+
+    ["config", "control-plane", (c) => { c.st.mode = "cp"; c.st.ctx = null; }, "rt"],
+    ["cp", "service-policy input <word>", (c) => {
+      const err = attachErr(c.st, c.args[0], "cp");
+      if (err) { c.out([err]); return; }
+      c.st.cpPolicy = c.args[0];
+    }, "rt"],
+    ["cp", "no service-policy input <word>", (c) => { if (c.st.cpPolicy === c.args[0]) c.st.cpPolicy = null; }, "rt"],
+    ["if", "service-policy (input|output) <word>", (c) => {
+      const dir = c.cmd.ctx.split(" ")[1];
+      for (const k of c.st.ctx) {
+        const err = attachErr(c.st, c.args[0], dir, k);
+        if (err) { c.out([err]); return; }
+      }
+      ospfOnIfs(c, (i) => { if (dir === "input") i.spIn = c.args[0]; else i.spOut = c.args[0]; });
+    }, "rt"],
+    ["if", "no service-policy (input|output) <word>", (c) => {
+      const dir = c.cmd.ctx.split(" ")[2];
+      ospfOnIfs(c, (i) => { if (dir === "input" && i.spIn === c.args[0]) i.spIn = null; if (dir === "output" && i.spOut === c.args[0]) i.spOut = null; });
+    }, "rt"],
+  ];
+  function qosCmap(c, type) {
+    const n = c.args[0];
+    if (n === "class-default") { c.out(["% class-default は最初からある（作り直せない）"]); return; }
+    if (!c.st.cmaps[n]) c.st.cmaps[n] = { type: type || "match-all", matches: [] };
+    else if (type) c.st.cmaps[n].type = type;
+    c.st.mode = "cmap"; c.st.ctx = n;
+  }
+  function cmAdd(c, m) {
+    const cm = c.st.cmaps[c.st.ctx];
+    if (!cm.matches.some((x) => JSON.stringify(x) === JSON.stringify(m))) cm.matches.push(m);
+  }
+  function cmDel(c, pred) {
+    const cm = c.st.cmaps[c.st.ctx];
+    cm.matches = cm.matches.filter((m) => !pred(m));
+  }
+  function polSet(c, off) {
+    const w = c.cmd.ctx.split(" ");
+    pmapAction(c, (cl) => { cl.police = { rate: c.args[0], conform: w[3 + off], exceed: w[5 + off] }; });
+  }
+  function qPrio(cl, v) {
+    const e = notInDefault(cl, "priority");
+    if (e) return e;
+    if (cl.bw) return "% priority と bandwidth は同じクラスに書けない。先に no bandwidth で消す（演習用の表示）";
+    cl.prio = v;
+    return null;
+  }
+  function qBw(cl, v) {
+    if (cl.prio) return "% priority と bandwidth は同じクラスに書けない。先に no priority で消す（演習用の表示）";
+    cl.bw = v;
+    return null;
+  }
+  ROUTER_DEFS.push(...QOS_DEFS);
+
   // ルータの動きから出るログ（隣接の変化、エリアの不一致、BGP の接続）
   function routerLogs(st, log) {
     if (st.ospf) st.lastPid = st.ospf.pid;
@@ -1969,6 +2553,8 @@
     });
     est.forEach((ip) => { if (!st.bgpUp.has(ip)) { log("%BGP-5-ADJCHANGE: neighbor " + ip + " Up"); st.bgpUp.add(ip); } });
     [...st.bgpUp].forEach((ip) => { if (!est.has(ip)) { log("%BGP-5-ADJCHANGE: neighbor " + ip + " Down Neighbor deleted"); st.bgpUp.delete(ip); } });
+    eigrpLogs(st, log);
+    trackLogs(st, log);
     hsrpLogs(st, log);
     virtLogs(st, log);
   }
@@ -2018,9 +2604,9 @@
     ["priv", "write", (c) => c.out(["Building configuration...", "[OK]"])],
     ["priv", "copy running-config startup-config", (c) => c.out(["Destination filename [startup-config]? ", "Building configuration...", "[OK]"])],
 
-    ["config if vlan rospf rbgp nacls nacle line vrfdef ipvrf vrfaf", "end", (c) => endConfig(c)],
+    ["config if vlan rospf rbgp nacls nacle line vrfdef ipvrf vrfaf reigrp track cmap pmap pmapc cp", "end", (c) => endConfig(c)],
     ["config", "exit", (c) => endConfig(c)],
-    ["if vlan rospf rbgp nacls nacle line vrfdef ipvrf", "exit", (c) => { c.st.mode = "config"; c.st.ctx = null; }],
+    ["if vlan rospf rbgp nacls nacle line vrfdef ipvrf reigrp track cmap pmap cp", "exit", (c) => { c.st.mode = "config"; c.st.ctx = null; }],
     ["config", "hostname <word>", (c) => (c.st.host = c.args[0])],
     ["config", "vlan <vlans>", (c) => {
       c.args[0].forEach((v) => { if (!c.st.vlans.has(v)) c.st.vlans.set(v, vlanName(v)); });
@@ -2171,7 +2757,7 @@
   }
 
   const CMDS = { sw: compile(DEFS, "sw"), rt: compile(DEFS.concat(ROUTER_DEFS), "rt") };
-  const CONFIG_MODES = ["config", "if", "vlan", "rospf", "rbgp", "nacls", "nacle", "line", "vrfdef", "ipvrf", "vrfaf"];
+  const CONFIG_MODES = ["config", "if", "vlan", "rospf", "rbgp", "nacls", "nacle", "line", "vrfdef", "ipvrf", "vrfaf", "reigrp", "track", "cmap", "pmap", "pmapc", "cp"];
 
   // ---------------------------------------------------------------- 機器の動きから出るログ
   function afterCommand(st, log) {
@@ -2217,7 +2803,7 @@
     const names = [main].concat(Object.keys(lab.devices || {}));
     const devs = {};
     names.forEach((n) => (devs[n] = newState(lab, n === main ? null : n)));
-    const w = { main, names, devs, conns: lab.conns || [], hsrpActive: {} };
+    const w = { main, names, devs, conns: lab.conns || [], hsrpActive: {}, hsrpHist: {} };
     names.forEach((n) => (devs[n].world = w));
     syncWorld(w);
     // 最初からできている隣接などは、ログを出さずに覚えておく（エリアの不一致などは、最初のコマンドのあとに出す）
@@ -2334,6 +2920,27 @@
       setOspf();
     }
 
+    // 3b. EIGRP
+    const eLearned = {};
+    rts.forEach((n) => (eLearned[n] = []));
+    const setEigrp = () => ospfConns.forEach(([m, p, e, q]) => {
+      const me = D[m], peer = D[e], L = me.links[p];
+      if (!L) return;
+      delete L.eigrp;
+      if (!peer.eigrp || !eigrpOn(peer, q) || eigrpPassive(peer, q)) return;
+      const routes = {};
+      eigrpOwn(peer).concat(eLearned[e].filter((r) => !r.via.some((v) => v.ifk === q))).forEach((r) => {
+        const key = r.net + "/" + r.len, m2 = eMetric(r.bw, r.dly);
+        if (!routes[key] || m2 < eMetric(routes[key].bw, routes[key].dly)) routes[key] = { net: r.net, len: r.len, bw: r.bw, dly: r.dly };
+      });
+      L.eigrp = { asn: peer.eigrp.asn, ip: peer.ifs[q].ip.addr, rid: eigrpRid(peer), routes: Object.values(routes) };
+    });
+    setEigrp();
+    for (let i = 0; i < rts.length + 1; i++) {
+      rts.forEach((n) => (eLearned[n] = eigrpRoutes(D[n])));
+      setEigrp();
+    }
+
     // 4. HSRP: 同じ LAN の2台で、どちらが Active かを決める（先に Active の方は、preempt で優先度が高い相手が来るまで譲らない）
     w.conns.forEach(([a, pa, b, pb]) => {
       if (D[a].dev !== "rt" || D[b].dev !== "rt") return;
@@ -2343,7 +2950,7 @@
         const info = (st, c, k) => {
           const s = c.standby && c.standby[g];
           if (!s || !c.ip || !linkUp(st, k)) return null;
-          return { name: st.host, ip: c.ip.addr, prio: s.prio != null ? s.prio : 100, preempt: !!s.preempt, vip: s.ip, ver: c.hsrpVersion || 1 };
+          return { name: st.host, ip: c.ip.addr, prio: hsrpPrio(st, s), preempt: !!s.preempt, vip: s.ip, ver: c.hsrpVersion || 1 };
         };
         let x = info(A, ca, pa), y = info(B, cb, pb);
         if (x && y && x.ver !== y.ver) { y = null; x = null; } // バージョンが違うと互いに見えない（それぞれ Active）
@@ -2358,6 +2965,7 @@
           if (other.preempt && other.prio > now.prio) cur = other.name;
         }
         w.hsrpActive[key] = cur;
+        if (cur) (w.hsrpHist[key] = w.hsrpHist[key] || new Set()).add(cur); // Active になったことのあるルータ（切り替わりを試したかを見る）
         const put = (st, k, me, him) => {
           if (!st.links[k] || !me || !him) return;
           st.links[k].hsrp = { group: g, vip: him.vip || me.vip, ip: him.ip, prio: him.prio, preempt: him.preempt, version: him.ver, forced: cur === me.name ? "Active" : "Standby" };
@@ -2381,6 +2989,13 @@
     st.ospf.networks.push({ addr: "0.0.0.0", wild: "255.255.255.255", area: "0" });
     (passive || []).forEach((k) => st.ospf.passive.push(k));
   }
+  function eigrpInit(st, nets, passive) {
+    st.eigrp = newEigrp(100);
+    nets.forEach(([addr, wild]) => st.eigrp.networks.push({ addr, wild, classful: false }));
+    (passive || []).forEach((k) => st.eigrp.passive.push(k));
+  }
+  const qosPkt = (dscp) => ({ src: "192.168.1.10", dst: "10.0.0.2", proto: "udp", dport: 0, dscp });
+  const outClass = (st, dscp) => { const pm = st.ifs["Gi0/0"].spOut; return pm && st.pmaps[pm] ? classify(st, pm, qosPkt(dscp)) : null; };
   // ---------------------------------------------------------------- 演習
   const has = (arr, list) => arr != null && arr.length === list.length && list.every((v) => arr.includes(v));
 
@@ -2978,6 +3593,79 @@
     },
 
 
+
+    eigrp: {
+      title: "EIGRP でネイバーを作る",
+      device: "router",
+      figure: '<svg viewBox="0 0 640 222" role="img" aria-label="R1、R2、R3が三角形につながり、それぞれLANを持つ構成"><path class="ln" d="M120 110 H170 M280 100 L380 42 M280 120 L380 178 M435 64 V156 M490 42 H540 M490 178 H540"/><rect class="pc" x="20" y="88" width="100" height="44" rx="8"/><text class="t" x="70" y="108" text-anchor="middle">LAN</text><text class="s" x="70" y="124" text-anchor="middle">192.168.1.0/24</text><rect class="sw" x="170" y="86" width="110" height="48" rx="18"/><text class="t" x="225" y="115" text-anchor="middle">R1</text><rect class="box" x="380" y="20" width="110" height="44" rx="18"/><text class="t" x="435" y="47" text-anchor="middle">R2</text><rect class="box" x="380" y="156" width="110" height="44" rx="18"/><text class="t" x="435" y="183" text-anchor="middle">R3</text><rect class="pc" x="540" y="22" width="92" height="40" rx="8"/><text class="s" x="586" y="46" text-anchor="middle">192.168.2.0/24</text><rect class="pc" x="540" y="158" width="92" height="40" rx="8"/><text class="s" x="586" y="182" text-anchor="middle">192.168.3.0/24</text><text class="s" x="345" y="58" text-anchor="end">Gi0/0 10.0.12.0/30</text><text class="s" x="345" y="172" text-anchor="end">Gi0/1 10.0.13.0/30</text><text class="s" x="445" y="114">10.0.23.0/30</text><text class="s" x="145" y="80" text-anchor="middle">Gi0/2</text><text class="s" x="320" y="216" text-anchor="middle">R2・R3 は EIGRP（AS 100）を設定済み。どのリンクも GigabitEthernet</text></svg>',
+      lead: "R1 で EIGRP を動かし、R2・R3 とネイバーになる。IP アドレスは設定済み。",
+      facts: [["Gi0/0", "10.0.12.1/30 → R2"], ["Gi0/1", "10.0.13.1/30 → R3"], ["Gi0/2", "192.168.1.1/24 → PC のいる LAN"], ["R2・R3", "EIGRP の AS 100 で設定済み。R2 の LAN は 192.168.2.0/24、R3 の LAN は 192.168.3.0/24。R2 と R3 も 10.0.23.0/30 でつながっている"]],
+      goals: [
+        "EIGRP を AS 100 で動かす（R2・R3 と同じ AS 番号）",
+        "Gi0/0・Gi0/1・Gi0/2 を network で EIGRP に入れる（10.0.12.0 0.0.0.3 のようにワイルドカードマスクで書く）",
+        "LAN 側の Gi0/2 には hello を送らないようにする（passive-interface）",
+        "R2・R3 とネイバーになり、192.168.2.0/24 と 192.168.3.0/24 が D の経路で載ったことを確かめる",
+        "show ip eigrp topology で、192.168.3.0/24 のサクセサと FD を確かめる",
+      ],
+      links: { "Gi0/2": { lan: true, hosts: ["192.168.1.10"] } },
+      devices: {
+        R2: {
+          links: { "Gi0/2": { lan: true, hosts: ["192.168.2.10"] } },
+          setup(st) {
+            setIp(st, "Gi0/0", "10.0.12.2", "255.255.255.252");
+            setIp(st, "Gi0/1", "10.0.23.1", "255.255.255.252");
+            setIp(st, "Gi0/2", "192.168.2.1", "255.255.255.0");
+            eigrpInit(st, [["10.0.12.0", "0.0.0.3"], ["10.0.23.0", "0.0.0.3"], ["192.168.2.0", "0.0.0.255"]], ["Gi0/2"]);
+          },
+        },
+        R3: {
+          links: { "Gi0/2": { lan: true, hosts: ["192.168.3.10"] } },
+          setup(st) {
+            setIp(st, "Gi0/0", "10.0.13.2", "255.255.255.252");
+            setIp(st, "Gi0/1", "10.0.23.2", "255.255.255.252");
+            setIp(st, "Gi0/2", "192.168.3.1", "255.255.255.0");
+            eigrpInit(st, [["10.0.13.0", "0.0.0.3"], ["10.0.23.0", "0.0.0.3"], ["192.168.3.0", "0.0.0.255"]], ["Gi0/2"]);
+          },
+        },
+      },
+      conns: [["R1", "Gi0/0", "R2", "Gi0/0"], ["R1", "Gi0/1", "R3", "Gi0/0"], ["R2", "Gi0/1", "R3", "Gi0/1"]],
+      setup(st) {
+        setIp(st, "Gi0/0", "10.0.12.1", "255.255.255.252");
+        setIp(st, "Gi0/1", "10.0.13.1", "255.255.255.252");
+        setIp(st, "Gi0/2", "192.168.1.1", "255.255.255.0");
+      },
+      checks: [
+        ["EIGRP の AS が 100", (st) => !!st.eigrp && st.eigrp.asn === 100],
+        ["Gi0/0・Gi0/1・Gi0/2 が EIGRP に入っている", (st) => ["Gi0/0", "Gi0/1", "Gi0/2"].every((k) => eigrpOn(st, k))],
+        ["Gi0/2 が passive-interface（Gi0/0・Gi0/1 は違う）", (st) => !!st.eigrp && eigrpPassive(st, "Gi0/2") && !eigrpPassive(st, "Gi0/0") && !eigrpPassive(st, "Gi0/1")],
+        ["R2（10.0.12.2）・R3（10.0.13.2）とネイバー", (st) => ["10.0.12.2", "10.0.13.2"].every((ip) => eigrpNbrs(st).some((n) => n.up && n.p.ip === ip))],
+        ["192.168.2.0/24 と 192.168.3.0/24 が D で載っている", (st) => ["192.168.2.0/24", "192.168.3.0/24"].every((x) => rib(st).some((r) => r.code === "D" && r.net + "/" + r.len === x))],
+      ],
+      hint:
+        "<p>EIGRP は <code>router eigrp 100</code> で動かす。この番号は <strong>AS 番号</strong>で、隣と<strong>同じでないとネイバーにならない</strong>（OSPF のプロセス ID とは違う）。<br>インタフェースは <code>network 10.0.12.0 0.0.0.3</code> のようにワイルドカードマスクで入れる。<code>network 10.0.0.0</code> のようにクラスフルで書くと、10.x.x.x のインタフェースがまとめて入る。<br>トポロジテーブルの <code>(3072/2816)</code> は <strong>(FD/RD)</strong>。R2 経由の経路は、RD（R2 から宛先までの距離）がサクセサの FD より小さくないので、FS にならない。<code>show ip eigrp topology all-links</code> で見える。</p>",
+      answer: [
+        { dev: "R1", note: "EIGRP を設定する", lines: [
+          "enable",
+          "configure terminal",
+          "router eigrp 100   ! AS 番号（R2・R3 と同じ）",
+          " network 10.0.12.0 0.0.0.3   ! Gi0/0 を EIGRP へ",
+          " network 10.0.13.0 0.0.0.3   ! Gi0/1 を EIGRP へ",
+          " network 192.168.1.0 0.0.0.255   ! Gi0/2（LAN）を EIGRP へ",
+          " passive-interface Gi0/2   ! LAN には hello を送らない（経路は流す）",
+          " end",
+          "show ip eigrp neighbors   ! 10.0.12.2 と 10.0.13.2 がいる",
+          "show ip route eigrp   ! D の経路（AD 90）",
+          "show ip eigrp topology   ! 192.168.3.0/24 のサクセサは R3 経由、FD は 3072",
+          "show ip eigrp topology all-links   ! R2 経由は (3328/3072)。RD 3072 が FD 3072 より小さくないので FS ではない",
+        ] },
+        { dev: "R3", note: "タブで R3 に切り替えて、相手側でも確かめる", lines: [
+          "enable",
+          "show ip eigrp neighbors   ! R1（10.0.13.1）が増えた",
+          "show ip route eigrp   ! R1 の LAN（192.168.1.0/24）が載った",
+        ] },
+      ],
+    },
+
     // ---------------------------------------------------------------- IP サービス
     hsrp: {
       title: "HSRP でゲートウェイを冗長化する",
@@ -3032,6 +3720,78 @@
         { dev: "R2", note: "タブで R2 に切り替えて、相手側でも確かめる", lines: [
           "enable",
           "show standby brief   ! R2 は Standby に回り、Active は 192.168.1.2（R1）",
+        ] },
+      ],
+    },
+
+    "hsrp-track": {
+      title: "トラッキングで上流の障害に備える",
+      device: "router",
+      figure: '<svg viewBox="0 0 640 232" role="img" aria-label="R1とR2がそれぞれ上流につながり、LAN側でHSRPを組む構成"><path class="ln" d="M165 70 L290 42 M475 70 L350 42 M165 126 L290 150 M475 126 L350 150 M320 180 V196"/><rect class="pc" x="255" y="10" width="130" height="32" rx="8"/><text class="s" x="320" y="31" text-anchor="middle">上流（WAN）</text><rect class="sw" x="80" y="70" width="170" height="56" rx="18"/><text class="t" x="165" y="94" text-anchor="middle">R1（いまは Active）</text><text class="s" x="165" y="112" text-anchor="middle">優先度 110・preempt</text><rect class="box" x="390" y="70" width="170" height="56" rx="18"/><text class="t" x="475" y="94" text-anchor="middle">R2</text><text class="s" x="475" y="112" text-anchor="middle">優先度 100・preempt なし</text><rect class="tag" x="262" y="86" width="116" height="24" rx="5"/><text class="s" x="320" y="102" text-anchor="middle">仮想 IP 192.168.1.1</text><text class="s" x="214" y="50" text-anchor="end">Gi0/0</text><text class="s" x="214" y="150" text-anchor="end">Gi0/1</text><rect class="pc" x="260" y="150" width="120" height="30" rx="8"/><text class="s" x="320" y="170" text-anchor="middle">LAN（スイッチ）</text><rect class="pc" x="240" y="196" width="160" height="28" rx="8"/><text class="s" x="320" y="215" text-anchor="middle">PC（GW 192.168.1.1）</text></svg>',
+      lead: "いまは R1 が Active。R1 の上流（Gi0/0）が切れたら、R2 に Active を譲るようにする。",
+      facts: [["R1 Gi0/0", "10.0.0.1/30 → 上流"], ["R1 Gi0/1", "192.168.1.2/24。HSRP グループ 1（仮想 IP 192.168.1.1、優先度 110、preempt）。いまは Active"], ["R2 Gi0/1", "192.168.1.3/24。HSRP グループ 1、優先度 100、preempt なし"]],
+      goals: [
+        "R1 で、Gi0/0 の line-protocol を見張るトラッキング 1 を作る",
+        "R1 の HSRP グループ 1 が track 1 を見て、Gi0/0 が切れたら優先度を 20 下げる（110 → 90）ようにする",
+        "R1 の優先度が下がったら、R2 が Active を奪えるようにする",
+        "R1 の Gi0/0 を shutdown して R2 が Active になるのを確かめ、no shutdown で R1 に戻す",
+      ],
+      links: { "Gi0/0": { hosts: ["10.0.0.2"] }, "Gi0/1": { hosts: ["192.168.1.10", "192.168.1.11"] } },
+      devices: {
+        R2: {
+          links: { "Gi0/0": { hosts: ["10.0.0.6"] }, "Gi0/1": { hosts: ["192.168.1.10", "192.168.1.11"] } },
+          setup(st) {
+            setIp(st, "Gi0/0", "10.0.0.5", "255.255.255.252");
+            setIp(st, "Gi0/1", "192.168.1.3", "255.255.255.0");
+            st.ifs["Gi0/1"].standby[1] = { ip: "192.168.1.1" };
+          },
+        },
+      },
+      conns: [["R1", "Gi0/1", "R2", "Gi0/1"]],
+      setup(st) {
+        setIp(st, "Gi0/0", "10.0.0.1", "255.255.255.252");
+        setIp(st, "Gi0/1", "192.168.1.2", "255.255.255.0");
+        st.ifs["Gi0/1"].standby[1] = { ip: "192.168.1.1", prio: 110, preempt: true };
+      },
+      checks: [
+        ["track 1 が Gi0/0 の line-protocol を見張っている", (st) => !!st.tracks[1] && st.tracks[1].ifk === "Gi0/0"],
+        ["グループ 1 が track 1 を見て、Gi0/0 が切れると優先度が R2 より小さくなる", (st) => {
+          const s = st.ifs["Gi0/1"].standby[1], r2 = st.world.devs.R2.ifs["Gi0/1"].standby[1];
+          if (!s || !s.track || s.track[1] == null || !r2) return false;
+          return (s.prio != null ? s.prio : 100) - s.track[1] < (r2.prio != null ? r2.prio : 100);
+        }],
+        ["R2 に preempt が入っている", (st) => { const r2 = st.world.devs.R2.ifs["Gi0/1"].standby[1]; return !!r2 && !!r2.preempt; }],
+        ["Gi0/0 を止めて、R2 が Active に代わったのを確かめた", (st) => Object.keys(st.world.hsrpHist).some((k) => k.startsWith("R1|Gi0/1|R2|Gi0/1|") && st.world.hsrpHist[k].has("R2"))],
+        ["いまは Gi0/0 が戻り、R1 が Active", (st) => linkUp(st, "Gi0/0") && hsrpGroups(st).some((h) => h.k === "Gi0/1" && h.g === 1 && h.state === "Active")],
+      ],
+      hint:
+        "<p>見張る対象は <code>track 1 interface GigabitEthernet0/0 line-protocol</code> で作る。<br>HSRP にはインタフェースで <code>standby 1 track 1 decrement 20</code>。<br>R1 の優先度が 90 に下がっても、<strong>R2 に preempt がないと R2 は Active を奪わない</strong>。R2 のタブで <code>standby 1 preempt</code> を入れる。<br>上流が切れたつもりで、R1 の Gi0/0 を <code>shutdown</code> してみる。</p>",
+      answer: [
+        { dev: "R1", note: "上流を見張り、切れたら優先度を下げる", lines: [
+          "enable",
+          "configure terminal",
+          "track 1 interface Gi0/0 line-protocol   ! 上流のインタフェースを見張る",
+          " exit",
+          "interface Gi0/1",
+          " standby 1 track 1 decrement 20   ! 切れたら 110 → 90",
+          " end",
+          "show track   ! Line protocol is Up、Tracked by: HSRP",
+        ] },
+        { dev: "R2", note: "タブで R2 に切り替えて、役割を奪えるようにする", lines: [
+          "enable",
+          "configure terminal",
+          "interface Gi0/1",
+          " standby 1 preempt   ! 相手より優先度が高くなったら Active を奪う",
+          " end",
+        ] },
+        { dev: "R1", note: "R1 に戻って、上流が切れたつもりで試す", lines: [
+          "configure terminal",
+          "interface Gi0/0",
+          " shutdown   ! 上流が切れたつもり",
+          " do show standby brief   ! 優先度 90 で Standby、Active は 192.168.1.3（R2）",
+          " no shutdown   ! 上流が戻った",
+          " end",
+          "show standby brief   ! 優先度 110 に戻り、preempt で R1 が Active",
         ] },
       ],
     },
@@ -3118,6 +3878,57 @@
       ],
     },
 
+
+
+    qos: {
+      title: "QoS で音声を優先する",
+      device: "router",
+      figure: '<svg viewBox="0 0 640 172" role="img" aria-label="音声、業務アプリ、そのほかの通信がR1を通ってWANへ出る構成"><path class="ln" d="M170 33 L250 74 M170 85 H250 M170 137 L250 96 M380 85 H470"/><rect class="pc" x="20" y="16" width="150" height="34" rx="8"/><text class="s" x="95" y="38" text-anchor="middle">IP 電話（DSCP EF）</text><rect class="pc" x="20" y="68" width="150" height="34" rx="8"/><text class="s" x="95" y="90" text-anchor="middle">業務アプリ（AF31）</text><rect class="pc" x="20" y="120" width="150" height="34" rx="8"/><text class="s" x="95" y="142" text-anchor="middle">そのほか（DSCP 0）</text><rect class="sw" x="250" y="58" width="130" height="54" rx="18"/><text class="t" x="315" y="82" text-anchor="middle">R1</text><text class="s" x="315" y="100" text-anchor="middle">Gi0/0 → WAN</text><rect class="pc" x="470" y="62" width="150" height="46" rx="8"/><text class="t" x="545" y="82" text-anchor="middle">WAN</text><text class="s" x="545" y="99" text-anchor="middle">契約は 10 Mbps</text><text class="s" x="320" y="166" text-anchor="middle">WAN 側（Gi0/0）の出口で、音声を先に送り、業務アプリの帯域を守る</text></svg>',
+      lead: "WAN が混んでも音声が途切れず、業務アプリが止まらないように、WAN 側の出口に QoS を入れる。",
+      facts: [["Gi0/0", "10.0.0.1/30 → WAN（bandwidth 10000。契約は 10 Mbps）"], ["Gi0/1", "192.168.1.1/24 → LAN"], ["マーキング", "IP 電話は DSCP EF、業務アプリは AF31 を付けて送ってくる（LAN のスイッチで設定済み）"]],
+      goals: [
+        "音声（DSCP EF）を拾うクラス VOICE と、業務アプリ（DSCP AF31）を拾うクラス BUSINESS を作る",
+        "ポリシー WAN-OUT を作り、VOICE は priority で帯域の 20%、BUSINESS は bandwidth で 30% にする",
+        "そのほか（class-default）は fair-queue にする",
+        "WAN 側の Gi0/0 に output で付け、show policy-map interface Gi0/0 で確かめる",
+      ],
+      links: { "Gi0/0": { hosts: ["10.0.0.2"] }, "Gi0/1": { lan: true, hosts: ["192.168.1.10"] } },
+      setup(st) {
+        setIp(st, "Gi0/0", "10.0.0.1", "255.255.255.252");
+        st.ifs["Gi0/0"].bw = 10000;
+        setIp(st, "Gi0/1", "192.168.1.1", "255.255.255.0");
+      },
+      checks: [
+        ["Gi0/0 に output でポリシーが付いている", (st) => !!st.ifs["Gi0/0"].spOut && !!st.pmaps[st.ifs["Gi0/0"].spOut]],
+        ["EF（音声）は priority で 20%（2,000 kbps）", (st) => { const cl = outClass(st, 46); return !!cl && !!cl.prio && (cl.prio.pct === 20 || cl.prio.kbps === 2000); }],
+        ["AF31（業務アプリ）は bandwidth で 30%（3,000 kbps）", (st) => { const cl = outClass(st, 26); return !!cl && cl.name !== "class-default" && !!cl.bw && (cl.bw.pct === 30 || cl.bw.kbps === 3000); }],
+        ["そのほか（DSCP 0）は class-default で fair-queue", (st) => { const cl = outClass(st, 0); return !!cl && cl.name === "class-default" && !!cl.fq; }],
+        ["LAN 側（Gi0/1）には付けていない", (st) => !st.ifs["Gi0/1"].spIn && !st.ifs["Gi0/1"].spOut],
+      ],
+      hint:
+        "<p>QoS は <strong>MQC</strong> の3段で書く。<code>class-map</code>（どの通信か）→ <code>policy-map</code>（どう扱うか）→ <code>service-policy</code>（どこに付けるか）。<br>DSCP で分けるには、class-map の中で <code>match dscp ef</code>。<br>policy-map の中で <code>class VOICE</code> と打ち、<code>priority percent 20</code>（優先キュー。LLQ）。業務アプリは <code>bandwidth percent 30</code>（最低限の帯域の保証。CBWFQ）。<br>キューができるのは出ていく向きだけなので、<code>service-policy output</code>。</p>",
+      answer: [
+        { dev: "R1", lines: [
+          "enable",
+          "configure terminal",
+          "class-map match-any VOICE   ! 音声のクラス",
+          " match dscp ef",
+          "class-map match-any BUSINESS   ! 業務アプリのクラス",
+          " match dscp af31",
+          "policy-map WAN-OUT",
+          " class VOICE",
+          "  priority percent 20   ! 優先キュー（LLQ）。20% までは先に送る",
+          " class BUSINESS",
+          "  bandwidth percent 30   ! 混んでいても 30% は保証する（CBWFQ）",
+          " class class-default",
+          "  fair-queue   ! そのほかはフローごとに公平に",
+          "interface Gi0/0",
+          " service-policy output WAN-OUT   ! WAN へ出ていく向きに付ける",
+          " end",
+          "show policy-map interface Gi0/0   ! Priority: 20% (2000 kbps)、bandwidth 30% (3000 kbps)",
+        ] },
+      ],
+    },
 
     // ---------------------------------------------------------------- セキュリティ
     "acl-ext": {
@@ -3268,6 +4079,69 @@
     },
 
 
+
+    copp: {
+      title: "CoPP でルーター自身を守る",
+      device: "router",
+      figure: '<svg viewBox="0 0 640 170" role="img" aria-label="管理PCがR1のGi0/0側、ISPと攻撃者がGi0/1側にいる構成"><path class="ln" d="M170 62 H250 M390 56 L470 37 M390 68 L470 97"/><rect class="pc" x="20" y="40" width="150" height="44" rx="8"/><text class="t" x="95" y="60" text-anchor="middle">管理 PC</text><text class="s" x="95" y="76" text-anchor="middle">10.0.99.10</text><rect class="sw" x="250" y="34" width="140" height="56" rx="18"/><text class="t" x="320" y="58" text-anchor="middle">R1</text><text class="s" x="320" y="76" text-anchor="middle">守りたいのは CPU</text><rect class="pc" x="470" y="20" width="160" height="34" rx="8"/><text class="s" x="550" y="42" text-anchor="middle">ISP 203.0.113.2（BGP）</text><rect class="pc" x="470" y="80" width="160" height="34" rx="8"/><text class="s" x="550" y="102" text-anchor="middle">攻撃者 198.51.100.50</text><text class="s" x="244" y="108" text-anchor="end">Gi0/0</text><text class="s" x="396" y="108">Gi0/1</text><text class="s" x="320" y="156" text-anchor="middle">R1 宛ての通信（SSH・ping・BGP）を、control-plane の入口で種類ごとに制限する</text></svg>',
+      lead: "R1 の CPU を守るため、R1 宛ての通信を CoPP で制限する。SSH は管理用の LAN からだけ通し、ping は少しだけ通す。",
+      facts: [["Gi0/0", "10.0.99.1/24 → 管理用の LAN（管理 PC 10.0.99.10）"], ["Gi0/1", "203.0.113.1/30 → ISP（203.0.113.2）。ISP とは BGP を張っている。インターネットの攻撃者 198.51.100.50 もここから来る"], ["SSH", "VTY の設定は済んでいる"]],
+      goals: [
+        "管理用の LAN（10.0.99.0/24）からの SSH を拾うクラスと、それ以外からの SSH を拾うクラスを作る（拡張 ACL を class-map で参照する）",
+        "R1 宛ての ICMP（ping）を拾うクラスを作る",
+        "ポリシーで、管理用の LAN からの SSH はそのまま通し、それ以外の SSH は drop、ICMP は police で 8000 bps に絞る（超えた分は捨てる）",
+        "control-plane に input で付け、「通信を試す」と show policy-map control-plane で確かめる",
+      ],
+      links: { "Gi0/0": { hosts: ["10.0.99.10"] }, "Gi0/1": { hosts: ["203.0.113.2"] } },
+      flows: [
+        { name: "mgmtSsh", label: "管理 PC（10.0.99.10）→ R1 に SSH", src: "10.0.99.10", dst: "10.0.99.1", from: "Gi0/0", cp: true, proto: "tcp", dport: 22 },
+        { name: "netSsh", label: "攻撃者（198.51.100.50）→ R1 に SSH", src: "198.51.100.50", dst: "203.0.113.1", from: "Gi0/1", cp: true, proto: "tcp", dport: 22 },
+        { name: "flood", label: "攻撃者 → R1 に大量の ping（2 Mbps）", src: "198.51.100.50", dst: "203.0.113.1", from: "Gi0/1", cp: true, proto: "icmp", bps: 2000000 },
+        { name: "bgp", label: "ISP（203.0.113.2）→ R1 の BGP（TCP 179）", src: "203.0.113.2", dst: "203.0.113.1", from: "Gi0/1", cp: true, proto: "tcp", dport: 179 },
+      ],
+      setup(st) {
+        setIp(st, "Gi0/0", "10.0.99.1", "255.255.255.0");
+        setIp(st, "Gi0/1", "203.0.113.1", "255.255.255.252");
+      },
+      checks: [
+        ["管理 PC → R1 の SSH は通る", (st) => coppOf(st, "mgmtSsh").ok],
+        ["攻撃者 → R1 の SSH は捨てる", (st) => !coppOf(st, "netSsh").ok],
+        ["大量の ping は police 8000 bps で絞り、超えた分は捨てる", (st) => { const r = coppOf(st, "flood"); return !!r.cls && !!r.cls.police && r.cls.police.rate === 8000 && r.cls.police.conform === "transmit" && r.cls.police.exceed === "drop"; }],
+        ["ISP との BGP（TCP 179）は止めていない", (st) => coppOf(st, "bgp").ok],
+        ["control-plane に input で付いている", (st) => !!st.cpPolicy && !!st.pmaps[st.cpPolicy]],
+      ],
+      hint:
+        "<p>CoPP も QoS と同じ <strong>MQC</strong>。ACL（何を拾うか）→ <code>class-map</code>（<code>match access-group name ACL名</code>）→ <code>policy-map</code>（クラスごとの扱い）→ <code>control-plane</code> の中で <code>service-policy input</code>。<br>クラスは<strong>上から順に</strong>見る。管理用の LAN の SSH のクラスを、ほかの SSH のクラスより<strong>上</strong>に書く。<br>扱いを何も書かないクラスは、そのまま通す。BGP など、どのクラスにも入らない通信は class-default に入り、そのまま通る。</p>",
+      answer: [
+        { dev: "R1", lines: [
+          "enable",
+          "configure terminal",
+          "ip access-list extended COPP-SSH-MGMT",
+          " permit tcp 10.0.99.0 0.0.0.255 any eq 22   ! 管理用の LAN からの SSH",
+          "ip access-list extended COPP-SSH",
+          " permit tcp any any eq 22   ! すべての SSH",
+          "ip access-list extended COPP-ICMP",
+          " permit icmp any any   ! ping など",
+          "class-map match-all CM-SSH-MGMT",
+          " match access-group name COPP-SSH-MGMT",
+          "class-map match-all CM-SSH",
+          " match access-group name COPP-SSH",
+          "class-map match-all CM-ICMP",
+          " match access-group name COPP-ICMP",
+          "policy-map PM-COPP",
+          " class CM-SSH-MGMT   ! 何も書かない → そのまま通す（上に置く）",
+          " class CM-SSH",
+          "  drop   ! 管理用の LAN 以外からの SSH は捨てる",
+          " class CM-ICMP",
+          "  police 8000 conform-action transmit exceed-action drop   ! 8 kbps を超えた分は捨てる",
+          "control-plane",
+          " service-policy input PM-COPP   ! CPU に向かう入口に付ける",
+          " end",
+          "show policy-map control-plane   ! クラスごとに、通した数と捨てた数",
+        ] },
+      ],
+    },
+
     // ---------------------------------------------------------------- 仮想化
     vrf: {
       title: "VRF で顧客ごとにテーブルを分ける",
@@ -3400,7 +4274,7 @@
   // ---------------------------------------------------------------- 画面
   function prompt(st) {
     if (st.pending) return st.pending.q;
-    const m = { user: ">", priv: "#", config: "(config)#", if: st.range ? "(config-if-range)#" : "(config-if)#", vlan: "(config-vlan)#", rospf: "(config-router)#", rbgp: "(config-router)#", nacls: "(config-std-nacl)#", nacle: "(config-ext-nacl)#", line: "(config-line)#", vrfdef: "(config-vrf)#", ipvrf: "(config-vrf)#", vrfaf: "(config-vrf-af)#" }[st.mode];
+    const m = { user: ">", priv: "#", config: "(config)#", if: st.range ? "(config-if-range)#" : "(config-if)#", vlan: "(config-vlan)#", rospf: "(config-router)#", rbgp: "(config-router)#", nacls: "(config-std-nacl)#", nacle: "(config-ext-nacl)#", line: "(config-line)#", vrfdef: "(config-vrf)#", ipvrf: "(config-vrf)#", vrfaf: "(config-vrf-af)#", reigrp: "(config-router)#", track: "(config-track)#", cmap: "(config-cmap)#", pmap: "(config-pmap)#", pmapc: "(config-pmap-c)#", cp: "(config-cp)#" }[st.mode];
     return st.host + m;
   }
 
@@ -3448,7 +4322,7 @@
         syncWorld(world);
         const rs = flowResults(world.devs[world.main], lab.flows);
         result.innerHTML = '<p class="lab-sum">通信の結果（いまの設定で）</p><ul>' +
-          rs.map((r) => '<li class="' + (r.ok ? "ok" : "ng") + '">' + esc(r.f.label) + " … " + (r.ok ? "通る" : "止まる" + (r.why ? "（" + esc(r.why) + "）" : "")) + "</li>").join("") + "</ul>";
+          rs.map((r) => '<li class="' + (r.ok ? "ok" : "ng") + '">' + esc(r.f.label) + " … " + (r.ok ? "通る" + (r.note ? "（" + esc(r.note) + "）" : "") : "止まる" + (r.why ? "（" + esc(r.why) + "）" : "")) + "</li>").join("") + "</ul>";
         result.hidden = false;
       });
     }
@@ -3630,9 +4504,10 @@
       const T = CMDS[st.dev];
       let r = matchCmd(tokens, T[mode] || []);
       // サブモードで通らないコマンドは、1つ上の設定モードで試す（IOS と同じ動き）
-      if (r.error === "invalid" && ["if", "vlan", "rospf", "rbgp", "nacls", "nacle", "line", "vrfdef", "ipvrf", "vrfaf"].includes(mode)) {
-        const r2 = matchCmd(tokens, T.config);
-        if (r2.ok) { st.mode = "config"; st.ctx = null; r = r2; }
+      if (r.error === "invalid" && ["if", "vlan", "rospf", "rbgp", "nacls", "nacle", "line", "vrfdef", "ipvrf", "vrfaf", "reigrp", "track", "cmap", "pmap", "pmapc", "cp"].includes(mode)) {
+        // policy-map のクラスの中で打った class は、1つ上の policy-map のコマンドとして読む
+        if (mode === "pmapc") { const r1 = matchCmd(tokens, T.pmap); if (r1.ok) { st.mode = "pmap"; st.ctx = st.ctx.pm; r = r1; } }
+        if (!r.ok) { const r2 = matchCmd(tokens, T.config); if (r2.ok) { st.mode = "config"; st.ctx = null; r = r2; } }
       }
       if (r.error === "invalid" || r.error === "ambiguous") {
         if (r.error === "ambiguous") print('% Ambiguous command:  "' + text + '"');
