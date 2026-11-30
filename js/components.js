@@ -189,6 +189,24 @@
       },
       mark: { ok: "トランク", mid: "アクセス", ng: "不一致" },
     },
+    // 無線のローミング: 移る前と後の AP が、同じ WLC か、同じ VLAN（サブネット）かで種類が決まる
+    roaming: {
+      labels: ["移る前の AP", "移った後の AP"],
+      modes: [
+        { id: "AP1", wlc: "WLC1", vlan: 10 },
+        { id: "AP2", wlc: "WLC1", vlan: 10 },
+        { id: "AP3", wlc: "WLC2", vlan: 10 },
+        { id: "AP4", wlc: "WLC3", vlan: 20 },
+      ].map((m) => Object.assign(m, { proto: m.wlc + "・VLAN " + m.vlan })),
+      start: ["AP1", "AP3"],
+      judge(a, b) {
+        if (a.id === b.id) return ["ng", "移らない", "同じ AP のまま。", "－"];
+        if (a.wlc === b.wlc) return ["ok", "WLC 内のローミング", "どちらも " + a.wlc + " の AP。WLC の中で、端末がつながっている AP の情報を付け替えるだけ。IP アドレスは変わらない。", "WLC 内"];
+        if (a.vlan === b.vlan) return ["ok", "L2 のローミング（WLC 間）", a.wlc + " から " + b.wlc + " へ移るが、端末の VLAN（サブネット）は同じ " + a.vlan + "。端末の情報を " + b.wlc + " に移し、そのまま通信できる。IP アドレスは変わらない。", "L2"];
+        return ["mid", "L3 のローミング（WLC 間）", a.wlc + "（VLAN " + a.vlan + "）から " + b.wlc + "（VLAN " + b.vlan + "）へ。サブネットが違うので、IP アドレスを変えずに済むよう、元の " + a.wlc + " を「アンカー」、新しい " + b.wlc + " を「フォーリン」として、2台の間のトンネルで通信を " + a.wlc + " に戻す。", "L3"];
+      },
+      mark: { ok: "○", mid: "L3", ng: "－" },
+    },
   };
   function combos(root) {
     root.querySelectorAll("div.combo[data-combo]").forEach((box) => {
@@ -218,8 +236,8 @@
       let html = "<tr><th></th>" + def.modes.map((m) => "<th>" + esc(m.short || m.id) + "</th>").join("") + "</tr>";
       def.modes.forEach((r) => {
         html += "<tr><th>" + esc(r.short || r.id) + "</th>" + def.modes.map((c) => {
-          const [kind] = def.judge(r, c);
-          return '<td class="' + kind + '" data-a="' + esc(r.id) + '" data-b="' + esc(c.id) + '">' + esc(def.mark[kind]) + "</td>";
+          const [kind, , , cell] = def.judge(r, c); // 4つ目があれば、表のマスにはそれを出す
+          return '<td class="' + kind + '" data-a="' + esc(r.id) + '" data-b="' + esc(c.id) + '">' + esc(cell || def.mark[kind]) + "</td>";
         }).join("") + "</tr>";
       });
       table.innerHTML = html;
@@ -239,6 +257,27 @@
         result.querySelector(".combo-why").textContent = why;
         table.querySelectorAll("td").forEach((td) => td.classList.toggle("sel", td.dataset.a === sel[0] && td.dataset.b === sel[1]));
       }
+      render();
+    });
+  }
+
+  // ---- EIRP の計算: <div class="rf-calc"></div>（送信出力 − ケーブルなどの損失 ＋ アンテナの利得）
+  function rfCalc(root) {
+    root.querySelectorAll("div.rf-calc").forEach((box) => {
+      if (box.dataset.ready) return;
+      box.dataset.ready = "1";
+      const f = (label, v, step) => "<label>" + label + '<input type="number" step="' + step + '" value="' + v + '"></label>';
+      box.innerHTML = '<div class="bid-inputs">' + f("送信出力（dBm）", 20, 1) + f("ケーブルなどの損失（dB）", 2, 0.5) + f("アンテナの利得（dBi）", 6, 0.5) +
+        '</div><div class="bid-out"><span class="bid-eq"></span><span class="bid-note"></span></div>';
+      const ins = [...box.querySelectorAll("input")];
+      const mw = (d) => { const x = Math.pow(10, d / 10); return x >= 10 ? String(Math.round(x)) : x >= 1 ? x.toFixed(1) : x.toFixed(3); };
+      function render() {
+        const [tx, loss, gain] = ins.map((i) => Number(i.value) || 0);
+        const e = Math.round((tx - loss + gain) * 10) / 10;
+        box.querySelector(".bid-eq").innerHTML = tx + " − " + loss + " ＋ " + gain + " ＝ <b>" + e + " dBm</b>";
+        box.querySelector(".bid-note").textContent = "EIRP は約 " + mw(e) + " mW（送信出力は約 " + mw(tx) + " mW）。3 dB 増えると約 2 倍、10 dB 増えると 10 倍になる。";
+      }
+      ins.forEach((i) => i.addEventListener("input", render));
       render();
     });
   }
@@ -316,6 +355,7 @@
       tabs(root);
       combos(root);
       bidCalc(root);
+      rfCalc(root);
       flashcards(root);
       tips(root);
     },

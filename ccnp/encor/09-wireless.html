@@ -1,0 +1,303 @@
+<h1>無線（RF・AP のモード・WLC への参加・ローミング・設計）</h1>
+
+<div class="chips">
+  <span class="chip">dBm・RSSI・SNR・EIRP</span>
+  <span class="chip">2.4・5・6 GHz</span>
+  <span class="chip">AP のモード</span>
+  <span class="chip">CAPWAP・WLC への参加</span>
+  <span class="chip">ローミング</span>
+  <span class="chip">展開モデル</span>
+</div>
+
+<p>ENCOR では、インフラの分野で<strong>無線のしくみ</strong>（RF の基礎、AP のモード、WLC への参加、ローミング、GUI での切り分け）が、アーキテクチャの分野で<strong>無線の設計</strong>（展開モデル、位置情報、端末の密度）が問われる。無線の設定は GUI が中心なので、ここでは<strong>しくみと用語を説明できる</strong>ことを目指す。</p>
+
+<table>
+  <thead><tr><th>テーマ</th><th>出題のポイント</th></tr></thead>
+  <tbody>
+    <tr><td><strong>RF の基礎</strong></td><td>dBm と mW、<strong>RSSI・SNR</strong>、<strong>EIRP</strong>、周波数帯とチャネル、電波の性質</td></tr>
+    <tr><td><strong>アンテナと AP のモード</strong></td><td>無指向性と指向性、<strong>ローカル・FlexConnect</strong>・モニタなどのモード</td></tr>
+    <tr><td><strong>WLC への参加</strong></td><td>CAPWAP、WLC の見つけ方（<strong>DHCP オプション 43</strong>・DNS など）、WLC の選び方</td></tr>
+    <tr><td><strong>ローミング</strong></td><td>WLC 内・<strong>L2</strong>・<strong>L3</strong> のローミング、モビリティグループ、高速ローミング</td></tr>
+    <tr><td><strong>設計</strong></td><td>展開モデル（集中型・FlexConnect・組み込み型・クラウド）、位置情報、端末の密度、RRM</td></tr>
+    <tr><td>切り分け</td><td>WLC の GUI で、つながらない端末を調べる</td></tr>
+    <tr><td>セキュリティ</td><td><a href="#/ccnp/encor/04-security.html">セキュリティ</a>のシートの「無線のセキュリティ」の節</td></tr>
+  </tbody>
+</table>
+
+<!-- ============================================================ -->
+<h2>1. RF の基礎</h2>
+
+<h3>dBm と dB</h3>
+<p>電波の強さは <strong>dBm</strong>（1 mW を 0 dBm とした対数の値）で表す。対数なので、足し算・引き算で計算できる。</p>
+<table>
+  <thead><tr><th>変化</th><th>強さ（mW）</th><th>例</th></tr></thead>
+  <tbody>
+    <tr><td><strong>+3 dB</strong></td><td>約 <strong>2 倍</strong></td><td>20 dBm（100 mW）→ 23 dBm（200 mW）</td></tr>
+    <tr><td><strong>−3 dB</strong></td><td>約 <strong>半分</strong></td><td>20 dBm → 17 dBm（50 mW）</td></tr>
+    <tr><td><strong>+10 dB</strong></td><td><strong>10 倍</strong></td><td>10 dBm（10 mW）→ 20 dBm（100 mW）</td></tr>
+    <tr><td><strong>−10 dB</strong></td><td><strong>10 分の 1</strong></td><td>0 dBm（1 mW）→ −10 dBm（0.1 mW）</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li><strong>dBi</strong>：アンテナの利得（どれだけ電波を集められるか）。理想的な、全方向に均等に出すアンテナと比べた値</li>
+  <li><strong>EIRP</strong>：アンテナから実際に出る強さ。<strong>送信出力 − ケーブルなどの損失 ＋ アンテナの利得</strong>。法律の上限は EIRP で決まっている</li>
+</ul>
+<p>数字を変えて、EIRP を計算してみる。</p>
+<div class="rf-calc"></div>
+
+<h3>受信の強さと SNR</h3>
+<table>
+  <thead><tr><th>用語</th><th>意味</th><th>目安</th></tr></thead>
+  <tbody>
+    <tr><td><strong>RSSI</strong></td><td>受け取った電波の強さ（dBm）。0 に近いほど強い</td><td>音声なら <strong>−67 dBm</strong> 以上</td></tr>
+    <tr><td><strong>ノイズフロア</strong></td><td>周りの雑音の強さ</td><td>−90 dBm くらい（小さいほどよい）</td></tr>
+    <tr><td><strong>SNR</strong></td><td>電波が雑音よりどれだけ強いか。<strong>RSSI − ノイズフロア</strong>（dB）</td><td>音声なら <strong>25 dB</strong> 以上</td></tr>
+  </tbody>
+</table>
+<p>例：RSSI が −65 dBm、ノイズフロアが −92 dBm なら、SNR は 27 dB。RSSI が強くても、雑音が大きければ SNR は小さくなり、速度が落ちる。</p>
+
+<h3>周波数帯とチャネル</h3>
+<table>
+  <thead><tr><th>帯域</th><th>重ならないチャネル</th><th>特徴</th></tr></thead>
+  <tbody>
+    <tr><td><strong>2.4 GHz</strong></td><td><strong>3 つ（1・6・11）</strong></td><td>遠くまで届き、障害物にも強い。チャネルが少なく混みやすい。電子レンジや Bluetooth と干渉する</td></tr>
+    <tr><td><strong>5 GHz</strong></td><td>20 MHz 幅なら 20 前後</td><td>チャネルが多く、40・80・160 MHz に束ねて速くできる。一部のチャネルは気象レーダーを避ける <strong>DFS</strong> が要る</td></tr>
+    <tr><td><strong>6 GHz</strong></td><td>20 MHz 幅なら最大 59（日本で使えるのは低い方の 24）</td><td>Wi-Fi 6E 以降。空いていて広いチャネルを使える。<strong>WPA3 が必須</strong>。届く距離は短め</td></tr>
+  </tbody>
+</table>
+<table>
+  <thead><tr><th>規格</th><th>呼び名</th><th>帯域</th><th>ポイント</th></tr></thead>
+  <tbody>
+    <tr><td>802.11n</td><td>Wi-Fi 4</td><td>2.4・5 GHz</td><td><strong>MIMO</strong>（複数のアンテナで同時に送る）、チャネルの束ね</td></tr>
+    <tr><td>802.11ac</td><td>Wi-Fi 5</td><td>5 GHz</td><td>80・160 MHz 幅、MU-MIMO（下り）</td></tr>
+    <tr><td>802.11ax</td><td>Wi-Fi 6・6E</td><td>2.4・5（6E は 6）GHz</td><td><strong>OFDMA</strong>（1回の送信を複数の端末で分け合う）で、端末が多い場所に強い</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li><strong>同一チャネル干渉（CCI）</strong>：近くの AP が同じチャネル。順番待ちが増えて遅くなる</li>
+  <li><strong>隣接チャネル干渉（ACI）</strong>：重なるチャネル（2.4 GHz の 1 と 3 など）。雑音になり、もっと悪い</li>
+  <li>端末の能力（対応する規格、アンテナの数、帯域）も速度を決める。古い端末が1台いると、全体が遅くなることがある</li>
+</ul>
+
+<h3>電波の性質</h3>
+<table>
+  <thead><tr><th>現象</th><th>起きること</th></tr></thead>
+  <tbody>
+    <tr><td>吸収</td><td>壁・人・水に吸われて弱くなる</td></tr>
+    <tr><td>反射</td><td>金属などではね返る。反射した電波が遅れて届くと<strong>マルチパス</strong>になる（MIMO はこれを利用する）</td></tr>
+    <tr><td>散乱・屈折・回折</td><td>細かい物で散らばる、境目で曲がる、障害物の裏に回り込む</td></tr>
+    <tr><td>自由空間損失</td><td>何もなくても、距離が離れるほど弱くなる。周波数が高いほど弱くなりやすい</td></tr>
+  </tbody>
+</table>
+
+<!-- ============================================================ -->
+<h2>2. アンテナと AP のモード</h2>
+
+<h3>アンテナ</h3>
+<table>
+  <thead><tr><th>種類</th><th>電波の出方</th><th>使う場所</th></tr></thead>
+  <tbody>
+    <tr><td><strong>無指向性</strong>（ダイポールなど）</td><td>まわり全体（ドーナツの形）</td><td>オフィスの天井。多くの AP の内蔵アンテナ</td></tr>
+    <tr><td><strong>指向性</strong>（パッチ・八木など）</td><td>決まった方向に集める。利得が大きく遠くまで届く</td><td>廊下、倉庫の通路、建物の間をつなぐ</td></tr>
+  </tbody>
+</table>
+
+<h3>AP のモード</h3>
+<table>
+  <thead><tr><th>モード</th><th>動き</th><th>使いどころ</th></tr></thead>
+  <tbody>
+    <tr><td><strong>ローカル</strong>（既定）</td><td>端末をつなぐ。<strong>通信はすべて CAPWAP で WLC に運ぶ</strong>。空き時間にほかのチャネルも調べる</td><td>WLC と同じ拠点のキャンパス</td></tr>
+    <tr><td><strong>FlexConnect</strong></td><td>端末の通信を、<strong>AP のところで直接 LAN に出せる</strong>（ローカルスイッチング）。<strong>WLC との WAN が切れても</strong>、つながっている端末の通信は続く</td><td>WLC がない<strong>支店</strong></td></tr>
+    <tr><td><strong>モニタ</strong></td><td>端末はつながない。電波を見張るだけ（不正な AP、wIPS、位置情報）</td><td>セキュリティの監視</td></tr>
+    <tr><td>スニファ</td><td>決めたチャネルの通信をすべて取り込み、解析用の PC（Wireshark）に送る</td><td>無線の通信を詳しく調べる</td></tr>
+    <tr><td>不正 AP 検出（Rogue Detector）</td><td>有線側を見て、不正な AP が LAN につながっていないか探す</td><td>セキュリティ</td></tr>
+    <tr><td>SE-Connect</td><td>電波の雑音（電子レンジなど）を調べるスペクトラム分析</td><td>干渉の原因探し</td></tr>
+    <tr><td>ブリッジ（メッシュ）</td><td>AP 同士を無線でつなぐ</td><td>ケーブルを引けない屋外</td></tr>
+  </tbody>
+</table>
+
+<!-- ============================================================ -->
+<h2>3. CAPWAP と WLC への参加</h2>
+
+<h3>CAPWAP</h3>
+<figure class="fig">
+  <svg viewBox="0 0 640 150" role="img" aria-label="APとWLCの間にCAPWAPのトンネル。制御はUDP 5246、データはUDP 5247">
+    <rect class="pc" x="20" y="50" width="100" height="44" rx="8"/><text class="s" x="70" y="76" text-anchor="middle">端末</text>
+    <rect class="box" x="170" y="46" width="120" height="52" rx="14"/><text class="t" x="230" y="69" text-anchor="middle">AP</text><text class="s" x="230" y="86" text-anchor="middle">ローカルモード</text>
+    <rect class="sw" x="480" y="46" width="140" height="52" rx="14"/><text class="t" x="550" y="69" text-anchor="middle">WLC</text><text class="s" x="550" y="86" text-anchor="middle">Catalyst 9800</text>
+    <path class="ln" d="M120 72 H170"/>
+    <path class="fwd" d="M290 62 H480"/><path class="fa" d="M290 84 H480"/>
+    <text class="s" x="385" y="54" text-anchor="middle">制御（UDP 5246、DTLS で暗号化）</text>
+    <text class="s" x="385" y="102" text-anchor="middle">データ（UDP 5247）</text>
+    <text class="s" x="320" y="138" text-anchor="middle">AP と WLC の間は L3 でよい（ルータを越えてもトンネルで届く）</text>
+  </svg>
+</figure>
+<ul>
+  <li><strong>スプリット MAC</strong>：ビーコンの送信や暗号化など、すぐに応える必要がある処理は AP、認証・ローミング・設定の管理は WLC が受け持つ</li>
+  <li>制御のトンネルは必ず <strong>DTLS</strong> で暗号化される。データのトンネルの暗号化は選べる</li>
+</ul>
+
+<h3>AP が WLC に参加するまで</h3>
+<table>
+  <thead><tr><th>順</th><th>段階</th><th>やること</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td>起動・IP アドレス</td><td><strong>DHCP</strong> で IP アドレスをもらう（固定でもよい）</td></tr>
+    <tr><td>2</td><td><strong>WLC を探す</strong>（Discovery）</td><td>下の方法で WLC の候補を集め、Discovery Request を送る</td></tr>
+    <tr><td>3</td><td><strong>WLC を選ぶ</strong></td><td>応答した WLC の中から、下の順で1台を選ぶ</td></tr>
+    <tr><td>4</td><td>参加（Join）</td><td>DTLS で証明書を確かめ合い、Join Request・Response</td></tr>
+    <tr><td>5</td><td>イメージ・設定</td><td>WLC と OS のバージョンが違えば<strong>イメージをダウンロード</strong>して再起動。設定を受け取る</td></tr>
+    <tr><td>6</td><td>Run</td><td>端末を受け付け始める</td></tr>
+  </tbody>
+</table>
+<table>
+  <thead><tr><th>WLC の探し方</th><th>しくみ</th></tr></thead>
+  <tbody>
+    <tr><td>同じサブネットへのブロードキャスト</td><td>WLC が同じ VLAN にいれば見つかる</td></tr>
+    <tr><td>前に参加した WLC</td><td>AP が覚えている（NVRAM）</td></tr>
+    <tr><td><strong>DHCP オプション 43</strong></td><td>DHCP サーバが、IP アドレスと一緒に <strong>WLC の管理アドレス</strong>を教える</td></tr>
+    <tr><td><strong>DNS</strong></td><td><strong>CISCO-CAPWAP-CONTROLLER.ドメイン名</strong> を名前解決する</td></tr>
+    <tr><td>PnP</td><td>Catalyst Center のプラグアンドプレイ</td></tr>
+  </tbody>
+</table>
+<table>
+  <thead><tr><th>WLC の選び方（上から順）</th><th>中身</th></tr></thead>
+  <tbody>
+    <tr><td>1. AP に設定した WLC</td><td>AP に <strong>プライマリ・セカンダリ・ターシャリ</strong>の WLC を設定していれば、その順</td></tr>
+    <tr><td>2. マスターコントローラ</td><td>WLC に「マスター」が設定されていれば、その WLC</td></tr>
+    <tr><td>3. 空いている WLC</td><td>それもなければ、<strong>AP をいちばん多く受け入れられる</strong>（余裕がある）WLC</td></tr>
+  </tbody>
+</table>
+
+<!-- ============================================================ -->
+<h2>4. ローミング</h2>
+
+<h3>ローミングの種類</h3>
+<p>端末が移動して、別の AP につなぎ直すことを<strong>ローミング</strong>という。どの AP に移るかを決めるのは<strong>端末</strong>（電波が弱くなったら探す）。移る前と後の AP が、<strong>同じ WLC か</strong>、<strong>同じ VLAN（サブネット）か</strong>で種類が分かれる。</p>
+<table>
+  <thead><tr><th>AP</th><th>WLC</th><th>端末の VLAN</th></tr></thead>
+  <tbody>
+    <tr><td>AP1・AP2</td><td>WLC1</td><td>10</td></tr>
+    <tr><td>AP3</td><td>WLC2</td><td>10</td></tr>
+    <tr><td>AP4</td><td>WLC3</td><td>20</td></tr>
+  </tbody>
+</table>
+<p>移る前と後の AP を選ぶか、表のマスを押すと、ローミングの種類が出る。</p>
+<div class="combo" data-combo="roaming"></div>
+<table>
+  <thead><tr><th>種類</th><th>条件</th><th>しくみ</th></tr></thead>
+  <tbody>
+    <tr><td><strong>WLC 内</strong></td><td>同じ WLC</td><td>WLC の中で、端末の情報を新しい AP に付け替える</td></tr>
+    <tr><td><strong>L2</strong>（WLC 間）</td><td>別の WLC、<strong>同じサブネット</strong></td><td>端末の情報を新しい WLC に<strong>移す</strong>。新しい WLC がそのまま通信を受け持つ</td></tr>
+    <tr><td><strong>L3</strong>（WLC 間）</td><td>別の WLC、<strong>違うサブネット</strong></td><td>IP アドレスを変えないよう、元の WLC（<strong>アンカー</strong>）と新しい WLC（<strong>フォーリン</strong>）の間のトンネルで、通信を元の WLC に戻す</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>WLC 間でローミングするには、WLC 同士が同じ<strong>モビリティグループ</strong>に入り、端末の情報を交換できる必要がある</li>
+  <li>WLC を越えても、端末の IP アドレスは変わらないのがポイント（通話などが切れない）</li>
+</ul>
+
+<h3>速くローミングするしくみ</h3>
+<table>
+  <thead><tr><th>しくみ</th><th>やること</th></tr></thead>
+  <tbody>
+    <tr><td><strong>802.11r</strong>（FT：Fast Transition）</td><td>移る前に鍵の準備をしておき、802.1X の認証をやり直さずに移る</td></tr>
+    <tr><td>OKC・CCKM</td><td>一度した認証の結果（PMK）を、ほかの AP でも使い回す</td></tr>
+    <tr><td><strong>802.11k</strong></td><td>AP が端末に<strong>近くの AP の一覧</strong>を教える（探す時間が減る）</td></tr>
+    <tr><td><strong>802.11v</strong></td><td>AP が端末に「別の AP に移って」と<strong>勧める</strong></td></tr>
+  </tbody>
+</table>
+
+<!-- ============================================================ -->
+<h2>5. 展開モデルと設計</h2>
+
+<h3>展開モデル</h3>
+<table>
+  <thead><tr><th>モデル</th><th>WLC の場所</th><th>端末の通信</th><th>向いている場所</th></tr></thead>
+  <tbody>
+    <tr><td><strong>集中型</strong>（ローカルモード）</td><td>キャンパス・データセンター</td><td>すべて WLC を通る</td><td>大きなキャンパス</td></tr>
+    <tr><td><strong>FlexConnect</strong></td><td>本社・データセンター</td><td><strong>支店で直接 LAN に出す</strong>（WLC までは制御だけ）</td><td>WLC を置かない支店がたくさん</td></tr>
+    <tr><td><strong>組み込み型</strong>（EWC）</td><td><strong>AP の中</strong>（またはスイッチの中）</td><td>その場で出す</td><td>WLC を買うほどでない小さな拠点</td></tr>
+    <tr><td><strong>クラウド</strong>（Meraki）</td><td>クラウドのダッシュボード（管理だけ）</td><td>その場で出す</td><td>拠点が多く、管理をまとめたい</td></tr>
+    <tr><td>SD-Access の無線</td><td>ファブリック WLC</td><td>AP から <strong>VXLAN</strong> でファブリックに入れる</td><td>SD-Access のキャンパス</td></tr>
+  </tbody>
+</table>
+<p>Catalyst 9800 の WLC は、専用の機器のほか、<strong>仮想マシン</strong>（自社のサーバやパブリッククラウド）、<strong>Catalyst 9000 スイッチの中</strong>、<strong>AP の中（EWC）</strong>でも動かせる。</p>
+
+<h3>位置情報サービス</h3>
+<ul>
+  <li>複数の AP が受けた端末の電波の強さ（RSSI）から、端末の場所を計算する（三辺測量）。角度を測る AoA を使うと、より正確になる</li>
+  <li>Cisco Spaces（旧 DNA Spaces・CMX）が位置情報を集めて、人の流れの分析や資産の追跡に使う</li>
+  <li>正確にするには、端末を<strong>3台以上の AP</strong>から −75 dBm くらいより強く聞こえるように AP を置く</li>
+</ul>
+
+<h3>端末の密度と RRM</h3>
+<ul>
+  <li>端末が多い場所（講堂、会議室、スタジアム）では、<strong>送信出力を下げた小さなセルの AP をたくさん</strong>置く。1台の AP に端末が集中しないようにする</li>
+  <li>5 GHz・6 GHz を使い、<strong>チャネルの幅は 20 MHz</strong> にしてチャネルの数を増やす（同一チャネル干渉を減らす）</li>
+  <li>遅い通信速度（1・2 Mbps など）を止めると、セルが小さくなり、遅い端末に電波を占められなくなる</li>
+</ul>
+<table>
+  <thead><tr><th>RRM の機能</th><th>自動でやること</th></tr></thead>
+  <tbody>
+    <tr><td><strong>DCA</strong></td><td>AP の<strong>チャネル</strong>を、干渉が少なくなるように割り当てる</td></tr>
+    <tr><td><strong>TPC</strong></td><td>AP の<strong>送信出力</strong>を、隣の AP と重なりすぎないように調整する</td></tr>
+    <tr><td>CHD</td><td>電波の届かない場所（カバレッジホール）を見つけて、出力を上げる</td></tr>
+  </tbody>
+</table>
+
+<!-- ============================================================ -->
+<h2>6. つながらない端末の切り分け（GUI）</h2>
+<p>Catalyst 9800 の GUI では、<strong>Monitoring → Wireless → Clients</strong> で端末を選ぶと、状態・RSSI・SNR・つながっている AP・VLAN・認証の結果が見られる。端末は <strong>認証 → IP アドレスの取得 → Run</strong> の順に進むので、どこで止まっているかを見る。</p>
+<div class="steps">
+  <details class="step">
+    <summary>SSID が見えない・選べない</summary>
+    <dl>
+      <dt>見る</dt><dd>WLAN が有効か、SSID をブロードキャストしているか、その AP に WLAN が載っているか（ポリシータグ）</dd>
+      <dt>原因</dt><dd>WLAN が無効、AP に WLAN を割り当てていない、端末が対応していない帯域（6 GHz など）</dd>
+    </dl>
+  </details>
+  <details class="step">
+    <summary>認証で止まる</summary>
+    <dl>
+      <dt>見る</dt><dd>端末の状態（Authenticating のまま）、セキュリティの設定、RADIUS サーバ（ISE）のログ</dd>
+      <dt>原因</dt><dd>パスワード（PSK）の誤り、WPA2 と WPA3 の不一致、RADIUS サーバに届かない・共有鍵の誤り</dd>
+    </dl>
+  </details>
+  <details class="step">
+    <summary>つながったのに IP アドレスがもらえない</summary>
+    <dl>
+      <dt>見る</dt><dd>端末の状態（IP Learning のまま）、WLAN に割り当てた VLAN、その VLAN の DHCP</dd>
+      <dt>原因</dt><dd>VLAN の割り当ての誤り、トランクでその VLAN を運んでいない、DHCP リレー（ip helper-address）がない</dd>
+    </dl>
+  </details>
+  <details class="step">
+    <summary>つながるが遅い・切れる</summary>
+    <dl>
+      <dt>見る</dt><dd>端末の <strong>RSSI と SNR</strong>、AP のチャネルの使用率、同じチャネルの AP の数</dd>
+      <dt>原因</dt><dd>AP から遠い（RSSI が弱い）、雑音が大きい（SNR が小さい）、同一チャネル干渉、端末が多すぎる</dd>
+    </dl>
+  </details>
+</div>
+<p>さらに詳しく調べるときは、端末の MAC アドレスを指定してログを集める <strong>RadioActive トレース</strong>を使う。</p>
+
+<!-- ============================================================ -->
+<h2>確認問題</h2>
+<p>カードを押すと答えが出る。</p>
+<div class="flashcards">
+  <div class="fc"><div class="fc-q">20 dBm は何 mW か。23 dBm と 30 dBm では</div><div class="fc-a"><strong>100 mW</strong>。23 dBm は約 <strong>200 mW</strong>（+3 dB で 2 倍）、30 dBm は <strong>1000 mW</strong>（+10 dB で 10 倍）。</div></div>
+  <div class="fc"><div class="fc-q">送信出力 17 dBm、ケーブルの損失 2 dB、アンテナの利得 5 dBi。EIRP は</div><div class="fc-a">17 − 2 ＋ 5 ＝ <strong>20 dBm</strong>。</div></div>
+  <div class="fc"><div class="fc-q">RSSI が −70 dBm、ノイズフロアが −95 dBm。SNR は</div><div class="fc-a"><strong>25 dB</strong>（−70 − (−95)）。</div></div>
+  <div class="fc"><div class="fc-q">2.4 GHz で重ならないチャネルは</div><div class="fc-a"><strong>1・6・11</strong>。</div></div>
+  <div class="fc"><div class="fc-q">6 GHz（Wi-Fi 6E）を使うときに必須のセキュリティは</div><div class="fc-a"><strong>WPA3</strong>。</div></div>
+  <div class="fc"><div class="fc-q">WLC との WAN が切れても、支店の端末の通信を続けられる AP のモードは</div><div class="fc-a"><strong>FlexConnect</strong>（ローカルスイッチング）。</div></div>
+  <div class="fc"><div class="fc-q">端末をつながず、不正な AP や攻撃を見張るだけの AP のモードは</div><div class="fc-a"><strong>モニタ</strong>モード。</div></div>
+  <div class="fc"><div class="fc-q">CAPWAP の制御とデータのポート番号は</div><div class="fc-a">制御は <strong>UDP 5246</strong>（DTLS で暗号化）、データは <strong>UDP 5247</strong>。</div></div>
+  <div class="fc"><div class="fc-q">AP と WLC が別のサブネット。AP に WLC のアドレスを教える方法を2つ</div><div class="fc-a"><strong>DHCP オプション 43</strong>、<strong>DNS</strong>（CISCO-CAPWAP-CONTROLLER.ドメイン名）。</div></div>
+  <div class="fc"><div class="fc-q">AP が WLC を選ぶとき、いちばん優先されるのは</div><div class="fc-a">AP に設定した<strong>プライマリ WLC</strong>（次にセカンダリ、ターシャリ）。</div></div>
+  <div class="fc"><div class="fc-q">ローミングで、どの AP に移るかを決めるのは</div><div class="fc-a"><strong>端末</strong>。AP は 802.11k・v で手助けするだけ。</div></div>
+  <div class="fc"><div class="fc-q">別の WLC で、サブネットも違う AP に移った。端末の IP アドレスはどうなるか</div><div class="fc-a"><strong>変わらない</strong>。L3 のローミングで、アンカー WLC とフォーリン WLC の間のトンネルで通信を元に戻す。</div></div>
+  <div class="fc"><div class="fc-q">802.11r の役割は</div><div class="fc-a"><strong>高速ローミング</strong>（FT）。802.1X の認証をやり直さずに AP を移る。</div></div>
+  <div class="fc"><div class="fc-q">端末が多い講堂の設計で、チャネルの幅を 20 MHz にするのはなぜか</div><div class="fc-a">使える<strong>チャネルの数を増やして</strong>、同一チャネル干渉を減らすため。</div></div>
+  <div class="fc"><div class="fc-q">RRM の DCA と TPC は、それぞれ何を自動で調整するか</div><div class="fc-a">DCA は<strong>チャネル</strong>、TPC は<strong>送信出力</strong>。</div></div>
+  <div class="fc"><div class="fc-q">端末は WLAN につながったが、IP Learning のまま進まない。何を疑うか</div><div class="fc-a"><strong>VLAN の割り当てと DHCP</strong>（トランクでその VLAN を運んでいるか、DHCP リレーがあるか）。</div></div>
+</div>

@@ -151,8 +151,8 @@
 .markdown-body table.combo-matrix td:hover { background: var(--active-bg); }
 .markdown-body table.combo-matrix td.sel { background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent); }
 
-/* ブリッジ ID の計算（div.bid-calc） */
-.markdown-body .bid-calc { border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; margin: 0 0 1.5em; background: var(--bg-elevated); }
+/* ブリッジ ID の計算（div.bid-calc）と EIRP の計算（div.rf-calc） */
+.markdown-body .bid-calc, .markdown-body .rf-calc { border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; margin: 0 0 1.5em; background: var(--bg-elevated); }
 .bid-inputs { display: flex; flex-wrap: wrap; gap: 16px; margin-bottom: 10px; }
 .bid-inputs label { display: flex; flex-direction: column; font-size: 0.78rem; color: var(--text-muted); font-weight: 600; gap: 4px; }
 .bid-inputs select, .bid-inputs input { box-sizing: border-box; height: 38px; width: 150px; margin: 0; padding: 0 10px; font: inherit; font-size: 0.92rem; line-height: normal; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--bg); color: var(--text); vertical-align: middle; }
