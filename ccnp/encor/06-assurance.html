@@ -1,0 +1,316 @@
+<h1>ネットワーク保証（syslog・SNMP・NetFlow・SPAN・IP SLA）</h1>
+
+<div class="chips">
+  <span class="chip">debug・条件付き debug</span>
+  <span class="chip">syslog</span>
+  <span class="chip">SNMPv3</span>
+  <span class="chip">NetFlow・Flexible NetFlow</span>
+  <span class="chip">SPAN・RSPAN・ERSPAN</span>
+  <span class="chip">IP SLA</span>
+</div>
+
+<p>ENCOR のネットワーク保証の分野（配点 10%）は、<strong>ネットワークがいまどうなっているかを知り、問題を見つけるための道具</strong>が中心。どれも「何が分かる道具か」を説明でき、Cisco での設定と show で確かめられるところまでを目指す。</p>
+
+<table>
+  <thead><tr><th>テーマ</th><th>出題のポイント</th></tr></thead>
+  <tbody>
+    <tr><td><strong>切り分けの道具</strong></td><td>拡張 ping・traceroute、debug と<strong>条件付き debug</strong></td></tr>
+    <tr><td><strong>syslog</strong></td><td><strong>重大度（0〜7）</strong>、サーバへの送り方、時刻の付け方</td></tr>
+    <tr><td><strong>SNMP</strong></td><td>マネージャとエージェント、Get・Set・Trap・Inform、<strong>v2c と v3 の違い</strong>、v3 の設定</td></tr>
+    <tr><td><strong>NetFlow</strong></td><td>フローの考え方、<strong>Flexible NetFlow</strong> の3つの部品（レコード・エクスポータ・モニタ）</td></tr>
+    <tr><td><strong>SPAN</strong></td><td>SPAN・RSPAN・ERSPAN の違いと設定</td></tr>
+    <tr><td><strong>IP SLA</strong></td><td>品質の測り方、<strong>トラッキングと組み合わせた経路の切り替え</strong></td></tr>
+    <tr><td>Catalyst Center</td><td>アシュアランス（ヘルススコア、経路のたどり方）、モデル駆動テレメトリ</td></tr>
+  </tbody>
+</table>
+
+<!-- ============================================================ -->
+<h2>1. 切り分けの道具（ping・traceroute・debug）</h2>
+
+<h3>拡張 ping と traceroute</h3>
+<p>ふつうの <code>ping</code> は、宛先に向かって出ていくインタフェースのアドレスを送信元にする。<strong>拡張 ping</strong>（<code>ping</code> とだけ打って質問に答える形、または1行で指定）を使うと、送信元・サイズ・回数・DF ビットを変えて試せる。</p>
+<pre data-cli="config" data-title="R1">
+ping 192.168.2.10 source GigabitEthernet0/2   ! LAN 側のアドレスから送る（戻りの経路まで確かめられる）
+ping 192.168.2.10 size 1500 df-bit   ! 1500 バイトで、分割を禁止（MTU の問題を探す）
+traceroute 192.168.2.10   ! 途中のルータを1台ずつ表示する
+</pre>
+<ul>
+  <li>ルータ自身からの ping は届くのに、PC からは届かない → <strong>送信元を LAN 側のアドレスにして ping</strong>。戻りの経路がないことが多い</li>
+  <li>小さいパケットは通るのに大きいと止まる → <strong>MTU</strong>（トンネルを通るときなど）。<code>df-bit</code> を付けてサイズを変える</li>
+  <li>traceroute の <code>*</code> は、そのルータが応答を返さないだけのこともある（ACL や CoPP で ICMP を絞っている）</li>
+</ul>
+
+<h3>debug と条件付き debug</h3>
+<p><code>debug</code> は、ルータの中で起きていることを1つずつログに出す。とても細かく分かる代わりに、<strong>CPU に負担がかかる</strong>。本番の機器では、範囲を絞ってから使う。</p>
+<pre data-cli="config" data-title="R1">
+debug condition interface GigabitEthernet0/0   ! Gi0/0 に関係するものだけ出す（条件付き debug）
+debug ip ospf adj   ! OSPF の隣接の動きを見る
+!
+access-list 199 permit icmp host 192.168.1.10 any
+debug ip packet 199   ! ACL に一致するパケットだけ出す
+!
+undebug all   ! 終わったら必ず止める（u all でもよい）
+</pre>
+<div class="callout warning">
+  <p>debug の出力は、既定では<strong>コンソールだけ</strong>に出る。SSH でつないでいるときは <code>terminal monitor</code> を打たないと見えない。</p>
+</div>
+
+<!-- ============================================================ -->
+<h2>2. syslog</h2>
+
+<h3>重大度（severity）</h3>
+<p>ログの1行には、<strong>0〜7 の重大度</strong>が付いている。<strong>数字が小さいほど重大</strong>。送り先ごとに「この重大度まで送る」と決めると、<strong>その数字以下（より重大なもの）</strong>がすべて送られる。</p>
+<table>
+  <thead><tr><th>値</th><th>名前</th><th>例</th></tr></thead>
+  <tbody>
+    <tr><td>0</td><td>emergencies</td><td>機器が使えない</td></tr>
+    <tr><td>1</td><td>alerts</td><td>すぐ対応が必要</td></tr>
+    <tr><td>2</td><td>critical</td><td>重大な障害</td></tr>
+    <tr><td>3</td><td>errors</td><td>エラー</td></tr>
+    <tr><td><strong>4</strong></td><td><strong>warnings</strong></td><td>警告</td></tr>
+    <tr><td><strong>5</strong></td><td><strong>notifications</strong></td><td>ふつうだが大事な出来事（%LINEPROTO-5-UPDOWN、%OSPF-5-ADJCHG など）</td></tr>
+    <tr><td>6</td><td>informational</td><td>情報（サーバへの既定）</td></tr>
+    <tr><td>7</td><td>debugging</td><td>debug の出力</td></tr>
+  </tbody>
+</table>
+<p>ログの形は <code>%施設-重大度-名前: 内容</code>。たとえば <code>%OSPF-5-ADJCHG</code> は、OSPF の、重大度 5 の、隣接の変化。</p>
+
+<h3>設定例</h3>
+<pre data-cli="config" data-title="R1">
+service timestamps log datetime msec   ! 時刻を日付と時刻（ミリ秒まで）にする。既定は起動からの時間
+logging host 10.0.99.50   ! syslog サーバ（UDP 514）
+logging trap warnings   ! サーバに送るのは 4 以下（warnings より重大なもの）
+logging source-interface Loopback0   ! 送信元を固定する（サーバ側で機器を見分けやすい）
+logging buffered 16384 informational   ! 機器のメモリにも残す（show logging で見える）
+</pre>
+<ul>
+  <li>ログの時刻を合わせるには <strong>NTP</strong> が要る。機器ごとに時刻がずれていると、障害の前後関係が分からない</li>
+  <li>送り先ごとの既定: コンソール・VTY・バッファは debugging（7）、サーバ（trap）は informational（6）</li>
+</ul>
+<p>確かめるときは <code>show logging</code>（送り先ごとの重大度と、バッファのログが出る）。</p>
+
+<!-- ============================================================ -->
+<h2>3. SNMP</h2>
+
+<h3>しくみ</h3>
+<figure class="fig">
+  <svg viewBox="0 0 640 170" role="img" aria-label="SNMPマネージャがエージェントにGetとSetを送り、エージェントはTrapとInformを送る">
+    <rect class="pc" x="20" y="46" width="170" height="70" rx="8"/><text class="t" x="105" y="76" text-anchor="middle">マネージャ</text><text class="s" x="105" y="96" text-anchor="middle">監視サーバ</text>
+    <rect class="sw" x="450" y="46" width="170" height="70" rx="16"/><text class="t" x="535" y="76" text-anchor="middle">エージェント</text><text class="s" x="535" y="96" text-anchor="middle">ルータ・スイッチ（MIB）</text>
+    <path class="fwd" d="M190 62 H450"/><path class="fa" d="M450 100 H190"/>
+    <text class="s" x="320" y="52" text-anchor="middle">Get・GetBulk・Set（UDP 161）→</text>
+    <text class="s" x="320" y="122" text-anchor="middle">← Trap・Inform（UDP 162）</text>
+    <text class="s" x="320" y="158" text-anchor="middle">マネージャが聞きに行く（ポーリング）か、エージェントから知らせる（通知）</text>
+  </svg>
+</figure>
+<table>
+  <thead><tr><th>用語</th><th>意味</th></tr></thead>
+  <tbody>
+    <tr><td><strong>MIB</strong>・<strong>OID</strong></td><td>機器が持っている情報の一覧（MIB）と、その1つずつに付いた番号（OID）。例：インタフェースの受信バイト数</td></tr>
+    <tr><td>Get・GetBulk</td><td>マネージャが値を読む。GetBulk は v2c 以降で、まとめて読む</td></tr>
+    <tr><td>Set</td><td>マネージャが値を書き換える（RW のときだけ）</td></tr>
+    <tr><td><strong>Trap</strong></td><td>エージェントから、出来事をすぐ知らせる。<strong>確認の応答がない</strong></td></tr>
+    <tr><td><strong>Inform</strong></td><td>Trap と同じだが、<strong>マネージャが応答を返す</strong>（届かなければ送り直す）。v2c 以降</td></tr>
+  </tbody>
+</table>
+
+<h3>バージョンの違い</h3>
+<table>
+  <thead><tr><th></th><th>v1・v2c</th><th>v3</th></tr></thead>
+  <tbody>
+    <tr><td>相手の確かめ方</td><td><strong>コミュニティ名</strong>（合い言葉）。<strong>平文</strong>で流れる</td><td><strong>ユーザ</strong>ごとに認証（SHA など）</td></tr>
+    <tr><td>暗号化</td><td>なし</td><td>できる（AES など）</td></tr>
+    <tr><td>セキュリティのレベル</td><td>-</td><td><strong>noAuthNoPriv</strong>（認証も暗号化もなし）、<strong>authNoPriv</strong>（認証だけ）、<strong>authPriv</strong>（認証と暗号化）</td></tr>
+    <tr><td>設定のキーワード</td><td><code>snmp-server community</code></td><td><code>snmp-server group … v3 noauth / auth / priv</code></td></tr>
+  </tbody>
+</table>
+
+<h3>設定例（SNMPv3）</h3>
+<pre data-cli="config" data-title="R1">
+snmp-server group ADMIN v3 priv   ! グループでセキュリティのレベルを決める（priv = authPriv）
+snmp-server user admin ADMIN v3 auth sha Auth-Pass1 priv aes 128 Priv-Pass1   ! ユーザをグループに入れる
+snmp-server host 10.0.99.50 version 3 priv admin   ! 通知の送り先
+snmp-server enable traps   ! 通知を出す
+</pre>
+<ul>
+  <li>SNMPv3 のユーザは、パスワードを含むので <strong>show running-config に出ない</strong>。確かめるのは <code>show snmp user</code></li>
+  <li>グループは priv なのに、ユーザに priv（暗号化）を付けていないと、そのユーザでは読めない</li>
+  <li>v2c を残すなら、<code>snmp-server community 名前 RO 10</code> のように <strong>ACL で読める相手を絞る</strong></li>
+</ul>
+
+<h3>やってみる：syslog と SNMPv3</h3>
+<div class="cli-lab" data-lab="syslog-snmp"></div>
+
+<!-- ============================================================ -->
+<h2>4. NetFlow</h2>
+
+<h3>何が分かるか</h3>
+<p>SNMP で分かるのは「インタフェースを何バイト流れたか」まで。<strong>NetFlow</strong> は、通信を<strong>フロー</strong>（送信元・宛先のアドレスとポート、プロトコルなどが同じパケットのまとまり）ごとに数え、<strong>誰が・誰と・何で・どれだけ</strong>通信しているかを集めてコレクタに送る。帯域を使っている通信の特定や、ふだんと違う通信（攻撃）の発見に使う。</p>
+
+<h3>Flexible NetFlow の部品</h3>
+<figure class="fig">
+  <svg viewBox="0 0 640 130" role="img" aria-label="フローレコードとフローエクスポータをフローモニタにまとめ、インタフェースに付ける">
+    <rect class="tag" x="20" y="16" width="150" height="42" rx="6"/><text class="t" x="95" y="36" text-anchor="middle">フローレコード</text><text class="s" x="95" y="51" text-anchor="middle">何で分け、何を数えるか</text>
+    <rect class="tag" x="20" y="72" width="150" height="42" rx="6"/><text class="t" x="95" y="92" text-anchor="middle">フローエクスポータ</text><text class="s" x="95" y="107" text-anchor="middle">どこへ送るか</text>
+    <rect class="sw" x="250" y="40" width="150" height="50" rx="14"/><text class="t" x="325" y="62" text-anchor="middle">フローモニタ</text><text class="s" x="325" y="78" text-anchor="middle">2つをまとめる</text>
+    <rect class="pc" x="480" y="44" width="140" height="42" rx="8"/><text class="t" x="550" y="64" text-anchor="middle">インタフェース</text><text class="s" x="550" y="79" text-anchor="middle">ip flow monitor</text>
+    <path class="ln" d="M170 37 L250 58 M170 93 L250 72 M400 65 H480"/>
+  </svg>
+</figure>
+<pre data-cli="config" data-title="R1">
+flow record REC1   ! 何で分け、何を数えるか
+ match ipv4 source address   ! match = フローを分ける項目（キー）
+ match ipv4 destination address
+ match transport destination-port
+ collect counter bytes   ! collect = 数えるだけの項目
+ collect counter packets
+!
+flow exporter EXP1   ! どこへ送るか
+ destination 10.0.99.60
+ transport udp 2055
+ export-protocol netflow-v9
+!
+flow monitor MON1   ! レコードとエクスポータをまとめる
+ record REC1
+ exporter EXP1
+!
+interface GigabitEthernet0/0
+ ip flow monitor MON1 input   ! 入ってくる通信を数える
+</pre>
+<ul>
+  <li><strong>match</strong> はフローを分けるキー、<strong>collect</strong> は数えるだけの項目。混ぜやすいので注意</li>
+  <li>エクスポートの形式は NetFlow v5（項目が固定）、<strong>v9</strong>（テンプレートで項目を選べる）、<strong>IPFIX</strong>（v9 をもとにした標準）</li>
+  <li>確かめるときは <code>show flow monitor MON1 cache</code>（いま数えているフロー）、<code>show flow exporter EXP1 statistics</code></li>
+</ul>
+
+<!-- ============================================================ -->
+<h2>5. SPAN・RSPAN・ERSPAN</h2>
+
+<h3>何のための技術か</h3>
+<p>スイッチは宛先のポートにしかフレームを送らないので、解析用の PC をつないでも、ほかの人の通信は見えない。<strong>SPAN</strong> は、決めたポートや VLAN の通信を、<strong>別のポートにコピー</strong>する（ポートミラーリング）。Wireshark や IDS で中身を調べるときに使う。</p>
+<table>
+  <thead><tr><th>種類</th><th>コピー先</th><th>運び方</th></tr></thead>
+  <tbody>
+    <tr><td><strong>SPAN</strong>（ローカル）</td><td><strong>同じスイッチ</strong>のポート</td><td>-</td></tr>
+    <tr><td><strong>RSPAN</strong></td><td><strong>別のスイッチ</strong>のポート</td><td>専用の <strong>RSPAN VLAN</strong> に乗せ、トランクで運ぶ（L2 でつながっている範囲）</td></tr>
+    <tr><td><strong>ERSPAN</strong></td><td><strong>ルータを越えた先</strong>の機器</td><td><strong>GRE</strong> でカプセル化して IP で運ぶ</td></tr>
+  </tbody>
+</table>
+
+<h3>設定例</h3>
+<div class="tabs">
+  <div data-tab="SPAN">
+<pre data-cli="config" data-title="SW1">
+monitor session 1 source interface GigabitEthernet1/0/1 both   ! コピー元（rx・tx・both）
+monitor session 1 destination interface GigabitEthernet1/0/24   ! コピー先
+</pre>
+  </div>
+  <div data-tab="RSPAN">
+<pre data-cli="config" data-title="SW1（コピー元の側）">
+vlan 999
+ remote-span   ! RSPAN 専用の VLAN にする（途中のスイッチにも作る）
+!
+monitor session 1 source interface GigabitEthernet1/0/1
+monitor session 1 destination remote vlan 999
+</pre>
+<pre data-cli="config" data-title="SW2（解析用の PC がある側）">
+vlan 999
+ remote-span
+!
+monitor session 1 source remote vlan 999
+monitor session 1 destination interface GigabitEthernet1/0/24
+</pre>
+  </div>
+  <div data-tab="ERSPAN">
+<pre data-cli="config" data-title="R1（コピー元の側）">
+monitor session 1 type erspan-source
+ source interface GigabitEthernet0/1
+ destination
+  erspan-id 10   ! 受ける側と合わせる
+  ip address 10.0.99.70   ! コピーを届ける先
+  origin ip address 10.0.0.1   ! GRE の送信元
+ no shutdown   ! ERSPAN は既定で止まっている
+</pre>
+  </div>
+</div>
+<ul>
+  <li><strong>コピー先のポートは、ふだんの通信をしない</strong>（解析用の PC はそのポートではネットワークを使えない）。<code>show interfaces status</code> で monitoring になる</li>
+  <li>コピー元に送受信（both）を選ぶと、帯域が足りずにコピーが欠けることがある</li>
+  <li>確かめるときは <code>show monitor session 1</code></li>
+</ul>
+
+<h3>やってみる：SPAN</h3>
+<div class="cli-lab" data-lab="span"></div>
+
+<!-- ============================================================ -->
+<h2>6. IP SLA</h2>
+
+<h3>何のための技術か</h3>
+<p><strong>IP SLA</strong> は、ルータ自身が決まった間隔で試験のパケットを送り、<strong>届くか・どれだけ遅れるか・揺らぐか</strong>を測り続ける。結果を<strong>トラッキング</strong>で見て、静的経路や HSRP の優先度を切り替えられる。</p>
+<table>
+  <thead><tr><th>種類</th><th>測るもの</th><th>使いどころ</th></tr></thead>
+  <tbody>
+    <tr><td><strong>icmp-echo</strong></td><td>届くか、往復の時間</td><td>回線の先が生きているかを見張る</td></tr>
+    <tr><td><strong>udp-jitter</strong></td><td>遅れ、<strong>揺らぎ（ジッタ）</strong>、欠け。音声の品質の目安（MOS）</td><td>音声の品質を測る。相手に <code>ip sla responder</code> が要る</td></tr>
+    <tr><td>http・dns・tcp-connect</td><td>サービスの応答</td><td>サーバの応答を見張る</td></tr>
+  </tbody>
+</table>
+
+<h3>静的経路の切り替え</h3>
+<p>ルータと ISP の間のリンクが生きていれば、<strong>ISP の先が切れても静的経路は消えない</strong>。IP SLA で ISP の先に ping を打ち続け、届かなくなったら経路を消して、予備の経路（AD を大きくした<strong>浮動静的経路</strong>）に切り替える。</p>
+<pre data-cli="config" data-title="R1">
+ip sla 1
+ icmp-echo 8.8.8.8 source-interface GigabitEthernet0/0   ! ISP1 の先に ping
+ frequency 10   ! 10 秒ごと（既定は 60 秒）
+ip sla schedule 1 life forever start-time now   ! これを打つまで測らない
+!
+track 1 ip sla 1 reachability   ! 届くかどうかを見張る
+!
+ip route 0.0.0.0 0.0.0.0 203.0.113.1 track 1   ! 届かなければ消える
+ip route 0.0.0.0 0.0.0.0 198.51.100.1 10   ! 予備（AD 10。ふだんは隠れている）
+ip route 8.8.8.8 255.255.255.255 203.0.113.1   ! 測るための ping は、いつも ISP1 を通す
+</pre>
+<div class="callout warning">
+  <p>最後の 8.8.8.8/32 の経路がないと、ISP2 に切り替わったあとの ping は <strong>ISP2 を通って届いてしまう</strong>。すると track が戻って ISP1 経由に戻り、また届かなくなる……と<strong>経路が行ったり来たり</strong>する。</p>
+</div>
+<p>確かめるときは <code>show ip sla statistics</code>（return code が OK か Timeout か）、<code>show track</code>、<code>show ip route static</code>。</p>
+
+<h3>やってみる：IP SLA</h3>
+<div class="cli-lab" data-lab="ipsla"></div>
+
+<!-- ============================================================ -->
+<h2>7. Catalyst Center のアシュアランスとテレメトリ</h2>
+<p><strong>Catalyst Center</strong>（旧 DNA Center）は、機器から集めた情報をまとめて、ネットワークの状態を見せる。</p>
+<ul>
+  <li><strong>ヘルススコア</strong>：ネットワーク全体、機器、クライアント（端末）、アプリごとの健康状態を点数で見せる</li>
+  <li><strong>経路のたどり方</strong>（Path Trace）：2つの端末の間の通り道を図で示し、途中の ACL などで止まっていないかを調べる</li>
+  <li>過去にさかのぼって、そのときの状態を見られる（いつから悪くなったか）</li>
+</ul>
+<table>
+  <thead><tr><th></th><th>SNMP（ポーリング）</th><th>モデル駆動テレメトリ</th></tr></thead>
+  <tbody>
+    <tr><td>集め方</td><td>マネージャが<strong>定期的に聞きに行く</strong>（pull）</td><td>機器から<strong>送り続ける</strong>（push、ストリーミング）</td></tr>
+    <tr><td>細かさ</td><td>数分ごとが多い</td><td>数秒ごとでも送れる。変化があったときだけ送ることもできる</td></tr>
+    <tr><td>データの形</td><td>MIB</td><td><strong>YANG</strong> のモデル（NETCONF・gRPC で送る）</td></tr>
+  </tbody>
+</table>
+
+<!-- ============================================================ -->
+<h2>確認問題</h2>
+<p>カードを押すと答えが出る。</p>
+<div class="flashcards">
+  <div class="fc"><div class="fc-q">logging trap warnings と設定した。サーバに送られる重大度は</div><div class="fc-a"><strong>0〜4</strong>（warnings と、それより重大なもの）。</div></div>
+  <div class="fc"><div class="fc-q">%LINEPROTO-5-UPDOWN の「5」は何を表すか</div><div class="fc-a">重大度 <strong>5（notifications）</strong>。</div></div>
+  <div class="fc"><div class="fc-q">SSH でログインしているのに debug の出力が見えない。何を打つか</div><div class="fc-a"><strong>terminal monitor</strong>。debug の出力は既定ではコンソールにしか出ない。</div></div>
+  <div class="fc"><div class="fc-q">本番のルータで debug を使う前にすることは</div><div class="fc-a"><strong>条件付き debug</strong>（debug condition）や ACL で範囲を絞る。終わったら undebug all で止める。</div></div>
+  <div class="fc"><div class="fc-q">SNMP の Trap と Inform の違いは</div><div class="fc-a">Inform は<strong>マネージャが応答を返し</strong>、届かなければ送り直す。Trap は送りっぱなし。</div></div>
+  <div class="fc"><div class="fc-q">SNMPv3 で認証と暗号化の両方をするセキュリティのレベルは。設定のキーワードは</div><div class="fc-a"><strong>authPriv</strong>。<code>snmp-server group 名前 v3 priv</code>。</div></div>
+  <div class="fc"><div class="fc-q">SNMPv3 のユーザを作ったのに show running-config に出ない。なぜか</div><div class="fc-a">パスワードを含むので<strong>表示しない</strong>（IOS の仕様）。<code>show snmp user</code> で確かめる。</div></div>
+  <div class="fc"><div class="fc-q">Flexible NetFlow の match と collect の違いは</div><div class="fc-a"><strong>match</strong> はフローを分けるキー、<strong>collect</strong> は数えるだけの項目（バイト数など）。</div></div>
+  <div class="fc"><div class="fc-q">Flexible NetFlow の3つの部品と、インタフェースに付けるものは</div><div class="fc-a">フローレコード・フローエクスポータ・<strong>フローモニタ</strong>。インタフェースには <strong>フローモニタ</strong>を付ける（ip flow monitor）。</div></div>
+  <div class="fc"><div class="fc-q">ルータを越えた先の解析装置に通信をコピーしたい。使うのは。何で運ぶか</div><div class="fc-a"><strong>ERSPAN</strong>。<strong>GRE</strong> で運ぶ。</div></div>
+  <div class="fc"><div class="fc-q">RSPAN で、コピーした通信を運ぶのは何か</div><div class="fc-a"><code>remote-span</code> を付けた <strong>RSPAN 専用の VLAN</strong>（トランクで運ぶ）。</div></div>
+  <div class="fc"><div class="fc-q">IP SLA を設定したのに show ip sla statistics の結果が出ない。何を忘れているか</div><div class="fc-a"><strong>ip sla schedule</strong>（測り始める設定）。</div></div>
+  <div class="fc"><div class="fc-q">音声の品質（ジッタ）を測る IP SLA の種類と、相手に必要な設定は</div><div class="fc-a"><strong>udp-jitter</strong>。相手に <strong>ip sla responder</strong>。</div></div>
+  <div class="fc"><div class="fc-q">SNMP のポーリングとモデル駆動テレメトリの違いは</div><div class="fc-a">ポーリングはマネージャが<strong>聞きに行く</strong>（pull）。テレメトリは機器から<strong>送り続ける</strong>（push）。テレメトリは YANG のモデルを使う。</div></div>
+</div>

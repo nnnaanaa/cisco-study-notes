@@ -138,6 +138,10 @@
     bwk: { help: "<1-10000000>", desc: "帯域幅（kbps）", parse: (t) => numIn(t, 1, 10000000) },
     dly: { help: "<1-16777215>", desc: "遅延（10 マイクロ秒単位）", parse: (t) => numIn(t, 1, 16777215) },
     tobj: { help: "<1-1000>", desc: "トラッキングの番号", parse: (t) => numIn(t, 1, 1000) },
+    slaid: { help: "<1-2147483647>", desc: "IP SLA の番号", parse: (t) => numIn(t, 1, 2147483647) },
+    ad: { help: "<1-255>", desc: "AD（大きくすると予備の経路になる。浮動静的経路）", parse: (t) => numIn(t, 1, 255) },
+    msess: { help: "<1-66>", desc: "SPAN のセッション番号", parse: (t) => numIn(t, 1, 66) },
+    sev: { help: "<0-7>", desc: "重大度（0〜7、または warnings などの名前。この値より重大なものも含む）", parse: (t) => sevArg(t) },
     bps: { help: "<8000-10000000000>", desc: "レート（bps）", parse: (t) => numIn(t, 8000, 10000000000) },
     kbps: { help: "<8-10000000>", desc: "帯域（kbps）", parse: (t) => numIn(t, 8, 10000000) },
     pct: { help: "<1-100>", desc: "インタフェースの帯域に対する割合（%）", parse: (t) => numIn(t, 1, 100) },
@@ -189,7 +193,13 @@
     dscp: "DSCP の値", class: "クラス（種類）を選ぶ", police: "レートを超えた分を捨てる・書き換える（ポリシング）", cir: "認めるレート", "conform-action": "レート以内のときの扱い", "exceed-action": "レートを超えたときの扱い",
     transmit: "そのまま送る", drop: "捨てる", set: "値を書き換える（マーキング）", percent: "割合で指定", remaining: "優先キューの残りに対する割合", "fair-queue": "フローごとに公平に送る（WFQ）",
     "control-plane": "ルータの CPU に向かう通信の入口", "service-policy": "ポリシーを付ける", output: "出ていく向き",
-    host: "1台だけ", any: "すべて", ntp: "NTP", server: "サーバ", associations: "時刻を合わせる相手の一覧", status: "同期の状態", translations: "変換の表", statistics: "統計",
+    sla: "IP SLA（通信の品質を測る）", "icmp-echo": "ping で測る", "source-interface": "送信元のインタフェース", frequency: "測る間隔（秒）", schedule: "測る時間を決める",
+    life: "測り続ける期間", forever: "ずっと", "start-time": "測り始める時刻", now: "いますぐ", reachability: "届くかどうかを見る", state: "結果の状態を見る",
+    logging: "ログ（syslog）", trap: "サーバに送るログの重大度", buffered: "機器のメモリに残すログ", timestamps: "ログの時刻の付け方", log: "ログ", datetime: "日付と時刻", msec: "ミリ秒まで", uptime: "起動してからの時間",
+    "snmp-server": "SNMP", community: "コミュニティ（v1・v2c の合い言葉）", ro: "読み取りだけ", rw: "読み書き", group: "グループ（v3）", user: "ユーザ（v3）", v3: "SNMPv3",
+    noauth: "認証も暗号化もしない", auth: "認証する", priv: "認証と暗号化", sha: "SHA で認証", md5: "MD5 で認証（古い）", aes: "AES で暗号化", des: "DES で暗号化（古い）", "3des": "3DES で暗号化",
+    location: "設置場所", contact: "連絡先", traps: "通知（トラップ）", monitor: "SPAN（ポートの通信をコピーする）", session: "セッション", rx: "受信だけ", tx: "送信だけ", both: "送受信の両方",
+    host: "1台だけ（logging・snmp-server ではサーバ）", any: "すべて", ntp: "NTP", server: "サーバ", associations: "時刻を合わせる相手の一覧", status: "同期の状態", translations: "変換の表", statistics: "統計",
   };
   // EtherChannel の desirable / auto は PAgP の意味になる
   const KW_CHANNEL = { desirable: "PAgP で自分から誘う", auto: "PAgP で誘われたら応じる", on: "ネゴシエーションせずに束ねる" };
@@ -310,6 +320,7 @@
       acls: {}, natStatic: [], natDynamic: [], pools: {}, ntp: [], hsrpMem: {}, ntpServers: def.ntpServers || {}, natDest: def.natDest || null, flows: def.flows || null,
       statics: [], vrfs: {},
       eigrp: null, eigrpUp: new Set(), tracks: {}, cmaps: {}, pmaps: {}, cpPolicy: null,
+      slas: {}, logHosts: [], logTrap: null, logBuf: null, logSrc: null, tsLog: null, snmpComms: {}, snmpGroups: {}, snmpUsers: {}, snmpHosts: [], snmpLoc: null, snmpContact: null, snmpTraps: false, mon: {},
       xacls: {}, users: {}, domain: null, rsaBits: null, sshVer: null, pwEncrypt: false, enableSecret: null, aaa: false,
       lines: { vty: { transport: null, login: null, password: null, acl: null }, con: { transport: null, login: null, password: null, acl: null } },
     };
@@ -616,7 +627,7 @@
     const out = ["", "Port         Name               Status       Vlan       Duplex  Speed Type"];
     ks.forEach((k) => {
       const c = st.ifs[k], up = linkUp(st, k);
-      const status = c.errdis ? "err-disabled" : c.shut ? "disabled" : up ? "connected" : "notconnect";
+      const status = c.errdis ? "err-disabled" : c.shut ? "disabled" : isMonDst(st, k) ? "monitoring" : up ? "connected" : "notconnect";
       const vlan = opTrunk(st, k) ? "trunk" : String(c.access || 1);
       out.push(pad(k, 13) + pad(c.desc.slice(0, 18), 19) + pad(status, 13) + pad(vlan, 11) + (up ? "a-full a-1000 " : "  auto   auto ") + (k.startsWith("Po") ? "" : "10/100/1000BaseTX"));
     });
@@ -686,6 +697,7 @@
       body.push("!");
     });
     Object.keys(st.ifs).sort(ifSort).forEach((k) => body.push(...ifConfigLines(st, k), "!"));
+    body.push(...monLines(st));
     body.push("end");
     return withHeader(body);
   }
@@ -1127,6 +1139,8 @@
       body.push("!");
     }
     body.push(...svcGlobalLines(st));
+    body.push(...slaRunLines(st));
+    body.push(...mgmtLines(st));
     body.push(...virtTailLines(st));
     body.push(...secureAclLines(st));
     body.push(...cpLines(st));
@@ -1449,7 +1463,7 @@
     if (out.length) out.push("!");
     Object.keys(st.acls).map(Number).sort((a, b) => a - b).forEach((n) => st.acls[n].forEach((e) => out.push("access-list " + n + " " + aclLine(Object.assign({ forRun: true }, e)))));
     if (Object.keys(st.acls).length) out.push("!");
-    Object.keys(st.tracks).map(Number).sort((a, b) => a - b).forEach((n) => out.push("track " + n + " interface " + longIf(st.tracks[n].ifk) + " line-protocol", "!"));
+    Object.keys(st.tracks).map(Number).sort((a, b) => a - b).forEach((n) => out.push("track " + n + " " + (st.tracks[n].sla != null ? "ip sla " + st.tracks[n].sla + " " + (st.tracks[n].kind || "reachability") : "interface " + longIf(st.tracks[n].ifk) + " line-protocol"), "!"));
     st.ntp.forEach((ip) => out.push("ntp server " + ip));
     if (st.ntp.length) out.push("!");
     return out;
@@ -1804,6 +1818,7 @@
     const conn = connectedRoutes(st).filter((r) => r.code === "C");
     const out = [];
     st.statics.forEach((s) => {
+      if (s.track != null && !(st.tracks[s.track] && trackUp(st, s.track))) return;
       if (s.ifk) { if (linkUp(st, s.ifk)) out.push({ code: "S", net: s.net, len: s.len, ad: s.ad || 1, metric: 0, ifk: s.ifk }); return; }
       const hit = conn.find((r) => inNet(s.nh, r.net, r.len));
       if (hit) out.push({ code: "S", net: s.net, len: s.len, ad: s.ad || 1, metric: 0, via: [{ ip: s.nh }] });
@@ -1853,7 +1868,7 @@
     return out;
   }
   function virtTailLines(st) {
-    const out = st.statics.map((r) => "ip route " + r.net + " " + lenMask(r.len) + " " + (r.ifk ? longIf(r.ifk) : r.nh));
+    const out = st.statics.map((r) => "ip route " + r.net + " " + lenMask(r.len) + " " + (r.ifk ? longIf(r.ifk) : r.nh) + (r.ad ? " " + r.ad : "") + (r.track != null ? " track " + r.track : ""));
     if (out.length) out.push("!");
     return out;
   }
@@ -1899,7 +1914,11 @@
   const VIRT_DEFS = [
     ["config", "ip route <ip> <mask> <ip>", (c) => addStatic(c, { nh: c.args[2] }), "rt"],
     ["config", "ip route <ip> <mask> <if>", (c) => addStatic(c, { ifk: c.args[2] }), "rt"],
-    ["config", "no ip route <ip> <mask> <line>", (c) => { const len = maskLen(c.args[1]); c.st.statics = c.st.statics.filter((r) => !(r.net === netOf(c.args[0], len) && r.len === len)); }, "rt"],
+    ["config", "no ip route <ip> <mask> <line>", (c) => {
+      const len = maskLen(c.args[1]), first = c.args[2].trim().split(/\s+/)[0], nh = parseIp(first), ifk = nh ? null : parseIf(first);
+      c.st.statics = c.st.statics.filter((r) => !(r.net === netOf(c.args[0], len) && r.len === len && (nh ? r.nh === nh : ifk ? r.ifk === ifk : true)));
+    }, "rt"],
+    ["config", "no ip route <ip> <mask>", (c) => { const len = maskLen(c.args[1]); c.st.statics = c.st.statics.filter((r) => !(r.net === netOf(c.args[0], len) && r.len === len)); }, "rt"],
     ["if", "tunnel source <if>", (c) => ospfOnIfs(c, (i) => { i.tun = i.tun || {}; i.tun.src = c.args[0]; }), "rt"],
     ["if", "tunnel source <ip>", (c) => ospfOnIfs(c, (i) => { i.tun = i.tun || {}; i.tun.src = c.args[0]; }), "rt"],
     ["if", "tunnel destination <ip>", (c) => ospfOnIfs(c, (i) => { i.tun = i.tun || {}; i.tun.dst = c.args[0]; }), "rt"],
@@ -2147,7 +2166,8 @@
 
   // ---------------------------------------------------------------- ルータ: HSRP のトラッキング
   // track の対象が落ちていれば、その分だけ優先度を下げる
-  const trackUp = (st, n) => { const t = st.tracks[n]; return !t || linkUp(st, t.ifk); };
+  const trackUp = (st, n) => { const t = st.tracks[n]; return !t || (t.sla != null ? slaUp(st, t.sla) : linkUp(st, t.ifk)); };
+  const trackWhat = (t) => (t.sla != null ? "ip sla " + t.sla + " " + (t.kind || "reachability") : "interface " + t.ifk + " line-protocol");
   function hsrpPrio(st, cfg) {
     let p = cfg.prio != null ? cfg.prio : 100;
     Object.keys(cfg.track || {}).forEach((n) => { if (!trackUp(st, +n)) p -= cfg.track[n]; });
@@ -2156,22 +2176,31 @@
   function showTrack(st) {
     const out = [];
     Object.keys(st.tracks).map(Number).sort((a, b) => a - b).forEach((n) => {
-      const t = st.tracks[n], up = linkUp(st, t.ifk);
-      out.push("Track " + n, "  Interface " + longIf(t.ifk) + " line-protocol", "  Line protocol is " + (up ? "Up" : "Down"),
-        "    " + t.changes + " change" + (t.changes === 1 ? "" : "s") + ", last change " + age(st, "track" + n + ":" + t.changes));
+      const t = st.tracks[n], up = trackUp(st, n);
+      if (t.sla != null) {
+        const sla = st.slas[t.sla];
+        out.push("Track " + n, "  IP SLA " + t.sla + " " + (t.kind || "reachability"), "  " + (t.kind === "state" ? "State" : "Reachability") + " is " + (up ? "Up" : "Down"),
+          "    " + t.changes + " change" + (t.changes === 1 ? "" : "s") + ", last change " + age(st, "track" + n + ":" + t.changes),
+          "  Latest operation return code: " + (!sla || !sla.scheduled ? "Unknown" : sla.ok ? "OK" : "Timeout"));
+        if (sla && sla.ok) out.push("  Latest RTT (millisecs) 2");
+      } else {
+        out.push("Track " + n, "  Interface " + longIf(t.ifk) + " line-protocol", "  Line protocol is " + (up ? "Up" : "Down"),
+          "    " + t.changes + " change" + (t.changes === 1 ? "" : "s") + ", last change " + age(st, "track" + n + ":" + t.changes));
+      }
       const users = [];
       Object.keys(st.ifs).sort(ifSortBrief).forEach((k) => Object.keys(st.ifs[k].standby || {}).forEach((g) => {
         if ((st.ifs[k].standby[g].track || {})[n] != null) users.push("    HSRP " + longIf(k) + " " + g);
       }));
+      if (st.statics.some((r) => r.track === n)) users.push("    Static IP Routing 0");
       if (users.length) out.push("  Tracked by:", ...users);
     });
     return out;
   }
   function trackLogs(st, log) {
     Object.keys(st.tracks).forEach((n) => {
-      const t = st.tracks[n], up = linkUp(st, t.ifk);
+      const t = st.tracks[n], up = trackUp(st, +n);
       if (t.last != null && t.last !== up) {
-        log("%TRACK-6-STATE: " + n + " interface " + t.ifk + " line-protocol " + (up ? "Down -> Up" : "Up -> Down"));
+        log("%TRACK-6-STATE: " + n + " " + trackWhat(t) + " " + (up ? "Down -> Up" : "Up -> Down"));
         t.changes++;
       }
       t.last = up;
@@ -2508,6 +2537,270 @@
   }
   ROUTER_DEFS.push(...QOS_DEFS);
 
+  // ---------------------------------------------------------------- ルータ: IP SLA（icmp-echo）
+  // 結果は、コマンドを打つたびに1回だけ測る（いまのルーティングテーブルで宛先に届くか）。track はこの結果を見る
+  function slaProbe(st, ip) {
+    const r = lookup(st, ip);
+    if (!r) return false;
+    if (!r.via) { const L = st.links[r.ifk]; return !!L && (L.ip === ip || (L.hosts || []).includes(ip)); }
+    const nh = r.via[0].ip;
+    const k = Object.keys(st.links).find((x) => st.ifs[x] && st.ifs[x].ip && linkUp(st, x) && inNet(nh, netOf(st.ifs[x].ip.addr, ifLen(st.ifs[x])), ifLen(st.ifs[x])));
+    if (!k) return false;
+    const L = st.links[k];
+    if (L.internet) return true;
+    const peer = L.peer && st.world && st.world.devs[L.peer];
+    if (!peer) return false;
+    // 隣のルータ（ISP）から先: 上流（インターネット）につながるポートが動いていれば届く
+    return Object.keys(peer.links).some((x) => linkUp(peer, x) && (peer.links[x].internet || (peer.links[x].hosts || []).includes(ip)));
+  }
+  const slaUp = (st, n) => { const s = st.slas[n]; return !!s && s.scheduled && s.ok === true; };
+  function slaRun(st) {
+    Object.keys(st.slas).forEach((n) => {
+      const s = st.slas[n];
+      if (!s.scheduled || !s.target) return;
+      s.ok = slaProbe(st, s.target);
+      if (s.ok) s.succ++; else s.fail++;
+    });
+  }
+  function showSlaSummary(st) {
+    const out = ["IPSLAs Latest Operation Summary", "Codes: * active, ^ inactive, ~ pending", "All Stats are in milliseconds. Stats with u are in microseconds", "",
+      "ID           Type        Destination       Stats       Return      Last", "                                                        Code        Run",
+      "-----------------------------------------------------------------------"];
+    Object.keys(st.slas).map(Number).sort((a, b) => a - b).forEach((n) => {
+      const s = st.slas[n];
+      const code = !s.scheduled ? "-" : s.ok ? "OK" : "Timeout";
+      out.push(pad((s.scheduled ? "*" : "^") + n, 13) + pad("icmp-echo", 12) + pad(s.target || "-", 18) + pad(s.scheduled && s.ok ? "RTT=2" : "-", 12) + pad(code, 12) + (s.scheduled ? "3 seconds ago" : "Never"));
+    });
+    return out;
+  }
+  function showSlaStats(st) {
+    const out = ["IPSLAs Latest Operation Statistics", ""];
+    Object.keys(st.slas).map(Number).sort((a, b) => a - b).forEach((n) => {
+      const s = st.slas[n];
+      out.push("IPSLA operation id: " + n);
+      if (!s.scheduled) { out.push("        Number of successes: Unknown", "        Number of failures: Unknown", "Operation time to live: 0", ""); return; }
+      out.push("        Latest RTT: " + (s.ok ? "2 milliseconds" : "NoConnection/Busy/Timeout"), "Latest operation start time: *12:00:03.000 JST Mon Dec 1 2026",
+        "Latest operation return code: " + (s.ok ? "OK" : "Timeout"), "Number of successes: " + s.succ, "Number of failures: " + s.fail, "Operation time to live: Forever", "");
+    });
+    return out;
+  }
+  function slaRunLines(st) {
+    const out = [];
+    Object.keys(st.slas).map(Number).sort((a, b) => a - b).forEach((n) => {
+      const s = st.slas[n];
+      out.push("ip sla " + n);
+      if (s.target) out.push(" icmp-echo " + s.target + (s.src ? " source-interface " + longIf(s.src) : ""));
+      if (s.freq !== 60) out.push(" frequency " + s.freq);
+      if (s.scheduled) out.push("ip sla schedule " + n + " life forever start-time now");
+    });
+    if (out.length) out.push("!");
+    return out;
+  }
+  const ASSURE_RT_DEFS = [
+    ["user priv", "show ip sla summary", (c) => c.out(showSlaSummary(c.st)), "rt"],
+    ["user priv", "show ip sla statistics", (c) => c.out(showSlaStats(c.st)), "rt"],
+    ["config", "ip sla <slaid>", (c) => {
+      const n = c.args[0];
+      if (c.st.slas[n] && c.st.slas[n].scheduled) { c.out(["%Entry already running and cannot be modified", "(only can delete (no) and start over)", "(check to see if the probe has finished exiting)"]); return; }
+      c.st.slas[n] = c.st.slas[n] || { target: null, src: null, freq: 60, scheduled: false, ok: null, succ: 0, fail: 0 };
+      c.st.mode = "sla"; c.st.ctx = n;
+    }, "rt"],
+    ["config", "no ip sla <slaid>", (c) => delete c.st.slas[c.args[0]], "rt"],
+    ["sla", "icmp-echo <ip>", (c) => { Object.assign(c.st.slas[c.st.ctx], { target: c.args[0], src: null }); c.st.mode = "slaecho"; }, "rt"],
+    ["sla", "icmp-echo <ip> source-interface <if>", (c) => { Object.assign(c.st.slas[c.st.ctx], { target: c.args[0], src: c.args[1] }); c.st.mode = "slaecho"; }, "rt"],
+    ["slaecho", "frequency <secs>", (c) => (c.st.slas[c.st.ctx].freq = c.args[0]), "rt"],
+    ["slaecho", "timeout <num>", () => {}, "rt"],
+    ["slaecho", "threshold <num>", () => {}, "rt"],
+    ["config", "ip sla schedule <slaid> life forever start-time now", (c) => {
+      const s = c.st.slas[c.args[0]];
+      if (!s) { c.out(["%Cannot schedule: entry " + c.args[0] + " does not exist"]); return; }
+      if (!s.target) { c.out(["%Cannot schedule: probe type is not configured"]); return; } // 演習用の表示
+      s.scheduled = true;
+    }, "rt"],
+    ["config", "no ip sla schedule <slaid>", (c) => { const s = c.st.slas[c.args[0]]; if (s) { s.scheduled = false; s.ok = null; } }, "rt"],
+    ["config", "track <tobj> ip sla <slaid> (reachability|state)", (c) => {
+      const n = c.args[0];
+      c.st.tracks[n] = Object.assign(c.st.tracks[n] || { changes: 0, last: null }, { ifk: null, sla: c.args[1], kind: c.cmd.ctx.split(" ").pop() });
+      c.st.mode = "track"; c.st.ctx = n;
+    }, "rt"],
+    ["track", "delay (up|down) <secs>", () => {}, "rt"],
+    ["track", "delay down <secs> up <secs>", () => {}, "rt"],
+    ["config", "ip route <ip> <mask> <ip> <ad>", (c) => addStatic(c, { nh: c.args[2], ad: c.args[3] }), "rt"],
+    ["config", "ip route <ip> <mask> <ip> track <tobj>", (c) => addStatic(c, { nh: c.args[2], track: c.args[3] }), "rt"],
+    ["config", "ip route <ip> <mask> <ip> <ad> track <tobj>", (c) => addStatic(c, { nh: c.args[2], ad: c.args[3], track: c.args[4] }), "rt"],
+  ];
+  ROUTER_DEFS.push(...ASSURE_RT_DEFS);
+
+
+  // ---------------------------------------------------------------- ルータ: syslog・SNMP
+  const SEV = ["emergencies", "alerts", "critical", "errors", "warnings", "notifications", "informational", "debugging"];
+  const sevOf = (st) => (st.logTrap != null ? st.logTrap : 6);
+  function showLogging(st) {
+    const out = ["Syslog logging: enabled (0 messages dropped, 0 messages rate-limited, 0 flushes, 0 overruns, xml disabled, filtering disabled)", "",
+      "No Active Message Discriminator.", "", "", "No Inactive Message Discriminator.", "", "",
+      "    Console logging: level debugging, 42 messages logged, xml disabled,", "                     filtering disabled",
+      "    Monitor logging: level debugging, 0 messages logged, xml disabled,", "                     filtering disabled",
+      "    Buffer logging:  level " + (st.logBuf != null ? SEV[st.logBuf] : "debugging") + ", 42 messages logged, xml disabled,", "                    filtering disabled",
+      "    Exception Logging: size (4096 bytes)", "    Count and timestamp logging messages: disabled", "    Persistent logging: disabled", "",
+      "No active filter modules.", "", "    Trap logging: level " + SEV[sevOf(st)] + ", 45 message lines logged"];
+    st.logHosts.forEach((ip) => out.push("        Logging to " + ip + "  (udp port 514, audit disabled,", "              link up),", "              12 message lines logged,", "              0 message lines rate-limited,", "              0 message lines dropped-by-MD,", "              xml disabled, sequence number disabled", "              filtering disabled"));
+    if (st.logSrc) out.push("        Logging Source-Interface:       VRF Name:", "        " + pad(longIf(st.logSrc), 32));
+    out.push("", "Log Buffer (8192 bytes):", "");
+    const ts = st.tsLog === "msec" ? "*Dec  1 12:00:03.215: " : st.tsLog === "dt" ? "*Dec  1 12:00:03: " : "*00:41:12: ";
+    out.push(ts + "%SYS-5-CONFIG_I: Configured from console by console");
+    return out;
+  }
+  function showSnmpUser(st) {
+    const out = [];
+    Object.keys(st.snmpUsers).forEach((u) => {
+      const x = st.snmpUsers[u];
+      out.push("", "User name: " + u, "Engine ID: 800000090300AABBCC000100", "storage-type: nonvolatile        active",
+        "Authentication Protocol: " + (x.auth ? x.auth.toUpperCase() : "None"), "Privacy Protocol: " + (x.priv ? x.priv.toUpperCase() : "None"), "Group-name: " + x.group);
+    });
+    return out;
+  }
+  function showSnmpGroup(st) {
+    const out = [];
+    Object.keys(st.snmpGroups).forEach((g) => {
+      const x = st.snmpGroups[g];
+      out.push("groupname: " + g + "                             security model:v3 " + x.sec, "contextname: <no context specified>                storage-type: nonvolatile",
+        "readview : v1default                               writeview: <no writeview specified>", "notifyview: <no notifyview specified>", "row status: active", "");
+    });
+    Object.keys(st.snmpComms).forEach((n) => {
+      out.push("groupname: " + n + "                             security model:v1", "contextname: <no context specified>                storage-type: permanent",
+        "readview : v1default                               writeview: " + (st.snmpComms[n].rw ? "v1default" : "<no writeview specified>"), "notifyview: <no notifyview specified>", "row status: active", "",
+        "groupname: " + n + "                             security model:v2c", "contextname: <no context specified>                storage-type: permanent",
+        "readview : v1default                               writeview: " + (st.snmpComms[n].rw ? "v1default" : "<no writeview specified>"), "notifyview: <no notifyview specified>", "row status: active", "");
+    });
+    return out;
+  }
+  function mgmtLines(st) {
+    const out = [];
+    if (st.tsLog) out.push("service timestamps log " + (st.tsLog === "up" ? "uptime" : "datetime" + (st.tsLog === "msec" ? " msec" : "")));
+    if (st.logBuf != null) out.push("logging buffered " + SEV[st.logBuf]);
+    if (st.logTrap != null) out.push("logging trap " + SEV[st.logTrap]);
+    if (st.logSrc) out.push("logging source-interface " + longIf(st.logSrc));
+    st.logHosts.forEach((ip) => out.push("logging host " + ip));
+    Object.keys(st.snmpComms).forEach((n) => out.push("snmp-server community " + n + " " + (st.snmpComms[n].rw ? "RW" : "RO") + (st.snmpComms[n].acl ? " " + st.snmpComms[n].acl : "")));
+    Object.keys(st.snmpGroups).forEach((g) => out.push("snmp-server group " + g + " v3 " + st.snmpGroups[g].sec));
+    if (st.snmpLoc) out.push("snmp-server location " + st.snmpLoc);
+    if (st.snmpContact) out.push("snmp-server contact " + st.snmpContact);
+    if (st.snmpTraps) out.push("snmp-server enable traps");
+    st.snmpHosts.forEach((h) => out.push("snmp-server host " + h.ip + " version " + (h.ver === "3" ? "3 " + h.sec : h.ver) + " " + h.name));
+    if (out.length) out.push("!");
+    return out;
+  }
+  const sevArg = (t) => { const s = String(t).toLowerCase(); if (/^[0-7]$/.test(s)) return +s; const i = SEV.findIndex((x) => x.startsWith(s) && s.length >= 2); return i >= 0 ? i : null; };
+  const MGMT_DEFS = [
+    ["user priv", "show logging", (c) => c.out(showLogging(c.st)), "rt"],
+    ["user priv", "show snmp user", (c) => c.out(showSnmpUser(c.st)), "rt"],
+    ["user priv", "show snmp group", (c) => c.out(showSnmpGroup(c.st)), "rt"],
+    ["user priv", "show snmp community", (c) => c.out(Object.keys(c.st.snmpComms).flatMap((n) => ["", "Community name: " + n, "Community Index: " + n, "Community SecurityName: " + n, "storage-type: nonvolatile        active"])), "rt"],
+    ["config", "logging host <ip>", (c) => { if (!c.st.logHosts.includes(c.args[0])) c.st.logHosts.push(c.args[0]); }, "rt"],
+    ["config", "logging <ip>", (c) => { if (!c.st.logHosts.includes(c.args[0])) c.st.logHosts.push(c.args[0]); }, "rt"],
+    ["config", "no logging host <ip>", (c) => (c.st.logHosts = c.st.logHosts.filter((x) => x !== c.args[0])), "rt"],
+    ["config", "logging trap <sev>", (c) => (c.st.logTrap = c.args[0] === 6 ? null : c.args[0]), "rt"],
+    ["config", "no logging trap", (c) => (c.st.logTrap = null), "rt"],
+    ["config", "logging buffered <sev>", (c) => (c.st.logBuf = c.args[0]), "rt"],
+    ["config", "no logging buffered", (c) => (c.st.logBuf = null), "rt"],
+    ["config", "logging source-interface <if>", (c) => (c.st.logSrc = c.args[0]), "rt"],
+    ["config", "service timestamps log datetime msec", (c) => (c.st.tsLog = "msec"), "rt"],
+    ["config", "service timestamps log datetime", (c) => (c.st.tsLog = "dt"), "rt"],
+    ["config", "service timestamps log uptime", (c) => (c.st.tsLog = "up"), "rt"],
+    ["config", "snmp-server community <word> (ro|rw)", (c) => (c.st.snmpComms[c.args[0]] = { rw: c.cmd.ctx.endsWith("rw"), acl: null }), "rt"],
+    ["config", "snmp-server community <word> (ro|rw) <aclref>", (c) => (c.st.snmpComms[c.args[0]] = { rw: / rw /.test(c.cmd.ctx + " "), acl: c.args[1] }), "rt"],
+    ["config", "no snmp-server community <word>", (c) => delete c.st.snmpComms[c.args[0]], "rt"],
+    ["config", "snmp-server group <word> v3 (noauth|auth|priv)", (c) => (c.st.snmpGroups[c.args[0]] = { sec: c.cmd.ctx.split(" ").pop() }), "rt"],
+    ["config", "no snmp-server group <word> v3 (noauth|auth|priv)", (c) => delete c.st.snmpGroups[c.args[0]], "rt"],
+    ["config", "snmp-server user <word> <word> v3", (c) => snmpUser(c, null, null), "rt"],
+    ["config", "snmp-server user <word> <word> v3 auth (sha|md5) <word>", (c) => snmpUser(c, c.cmd.ctx.split(" ")[6], null), "rt"],
+    ["config", "snmp-server user <word> <word> v3 auth (sha|md5) <word> priv (aes 128|aes 256|des|3des) <word>", (c) => {
+      const w = c.cmd.ctx.split(" ");
+      snmpUser(c, w[6], w[9] === "aes" ? "aes" + w[10] : w[9]);
+    }, "rt"],
+    ["config", "no snmp-server user <word> <word> v3", (c) => delete c.st.snmpUsers[c.args[0]], "rt"],
+    ["config", "snmp-server host <ip> version 3 (noauth|auth|priv) <word>", (c) => snmpHost(c, "3", c.cmd.ctx.split(" ")[5], c.args[1]), "rt"],
+    ["config", "snmp-server host <ip> version (1|2c) <word>", (c) => snmpHost(c, c.cmd.ctx.split(" ")[4], null, c.args[1]), "rt"],
+    ["config", "no snmp-server host <ip>", (c) => (c.st.snmpHosts = c.st.snmpHosts.filter((h) => h.ip !== c.args[0])), "rt"],
+    ["config", "snmp-server enable traps", (c) => (c.st.snmpTraps = true), "rt"],
+    ["config", "snmp-server location <line>", (c) => (c.st.snmpLoc = c.args[0]), "rt"],
+    ["config", "snmp-server contact <line>", (c) => (c.st.snmpContact = c.args[0]), "rt"],
+  ];
+  function snmpUser(c, auth, priv) {
+    const [u, g] = c.args;
+    if (!c.st.snmpGroups[g]) c.out(["% グループ " + g + " がまだない。ユーザは作ったが、グループを作るまで使えない（演習用の表示）"]);
+    c.st.snmpUsers[u] = { group: g, auth, priv };
+    // パスワードは show running-config に出ない（IOS と同じ）
+  }
+  function snmpHost(c, ver, sec, name) {
+    c.st.snmpHosts = c.st.snmpHosts.filter((h) => h.ip !== c.args[0]);
+    c.st.snmpHosts.push({ ip: c.args[0], ver, sec, name });
+  }
+  ROUTER_DEFS.push(...MGMT_DEFS);
+
+
+  // ---------------------------------------------------------------- スイッチ: SPAN（ローカル）
+  function monSession(st, n) { return (st.mon[n] = st.mon[n] || { src: [], dst: null }); }
+  function monSrc(c, src) {
+    const n = c.args[0], m = monSession(c.st, n);
+    if (src.ifk && m.dst === src.ifk) { c.out(["% Interface " + src.ifk + " is already a destination port for session " + n]); return; }
+    if (src.ifk && m.src.some((x) => x.vlan)) { c.out(["% 1つのセッションで、送信元のポートと VLAN は混ぜられない（演習用の表示）"]); return; }
+    if (src.vlan && m.src.some((x) => x.ifk)) { c.out(["% 1つのセッションで、送信元のポートと VLAN は混ぜられない（演習用の表示）"]); return; }
+    m.src = m.src.filter((x) => (src.ifk ? x.ifk !== src.ifk : x.vlan !== src.vlan));
+    m.src.push(src);
+  }
+  const dirName = { rx: "RX Only", tx: "TX Only", both: "Both" };
+  function showMonitor(st, only) {
+    const out = [];
+    Object.keys(st.mon).map(Number).sort((a, b) => a - b).filter((n) => !only || n === only).forEach((n) => {
+      const m = st.mon[n];
+      out.push("Session " + n, "---------", "Type                     : Local Session");
+      const ports = m.src.filter((x) => x.ifk), vl = m.src.filter((x) => x.vlan);
+      if (ports.length) {
+        out.push("Source Ports             :");
+        ["rx", "tx", "both"].forEach((d) => { const xs = ports.filter((x) => x.dir === d); if (xs.length) out.push("    " + pad(dirName[d], 21) + ": " + xs.map((x) => x.ifk).sort(ifSort).join(",")); });
+      }
+      if (vl.length) {
+        out.push("Source VLANs             :");
+        ["rx", "tx", "both"].forEach((d) => { const xs = vl.filter((x) => x.dir === d); if (xs.length) out.push("    " + pad(dirName[d], 21) + ": " + fmtVlans(xs.map((x) => x.vlan).sort((a, b) => a - b))); });
+      }
+      if (m.dst) out.push("Destination Ports        : " + m.dst, "    Encapsulation        : Native", "          Ingress        : Disabled");
+      out.push("");
+    });
+    if (only && !st.mon[only]) return ["% Session " + only + " is not configured"]; // 演習用の表示
+    return out;
+  }
+  const isMonDst = (st, k) => Object.values(st.mon || {}).some((m) => m.dst === k);
+  function monLines(st) {
+    const out = [];
+    Object.keys(st.mon).map(Number).sort((a, b) => a - b).forEach((n) => {
+      const m = st.mon[n];
+      m.src.forEach((x) => out.push("monitor session " + n + " source " + (x.ifk ? "interface " + longIf(x.ifk) : "vlan " + x.vlan) + (x.dir === "both" ? "" : " " + x.dir)));
+      if (m.dst) out.push("monitor session " + n + " destination interface " + longIf(m.dst));
+    });
+    if (out.length) out.push("!");
+    return out;
+  }
+  const SPAN_DEFS = [
+    ["user priv", "show monitor", (c) => c.out(showMonitor(c.st)), "sw"],
+    ["user priv", "show monitor session all", (c) => c.out(showMonitor(c.st)), "sw"],
+    ["user priv", "show monitor session <msess>", (c) => c.out(showMonitor(c.st, c.args[0])), "sw"],
+    ["config", "monitor session <msess> source interface <if>", (c) => monSrc(c, { ifk: c.args[1], dir: "both" }), "sw"],
+    ["config", "monitor session <msess> source interface <if> (rx|tx|both)", (c) => monSrc(c, { ifk: c.args[1], dir: c.cmd.ctx.split(" ").pop() }), "sw"],
+    ["config", "monitor session <msess> source vlan <vlan>", (c) => monSrc(c, { vlan: c.args[1], dir: "both" }), "sw"],
+    ["config", "monitor session <msess> source vlan <vlan> (rx|tx|both)", (c) => monSrc(c, { vlan: c.args[1], dir: c.cmd.ctx.split(" ").pop() }), "sw"],
+    ["config", "monitor session <msess> destination interface <if>", (c) => {
+      const n = c.args[0], k = c.args[1], m = monSession(c.st, n);
+      if (m.src.some((x) => x.ifk === k)) { c.out(["% Interface " + k + " is already a source port for session " + n]); return; }
+      const other = Object.keys(c.st.mon).find((x) => +x !== n && c.st.mon[x].dst === k);
+      if (other) { c.out(["% Interface " + k + " is already a destination port for session " + other]); return; }
+      m.dst = k;
+    }, "sw"],
+    ["config", "no monitor session <msess>", (c) => delete c.st.mon[c.args[0]], "sw"],
+    ["config", "no monitor session <msess> source interface <if>", (c) => { const m = c.st.mon[c.args[0]]; if (m) m.src = m.src.filter((x) => x.ifk !== c.args[1]); }, "sw"],
+    ["config", "no monitor session <msess> destination interface <if>", (c) => { const m = c.st.mon[c.args[0]]; if (m && m.dst === c.args[1]) m.dst = null; }, "sw"],
+  ];
+
   // ルータの動きから出るログ（隣接の変化、エリアの不一致、BGP の接続）
   function routerLogs(st, log) {
     if (st.ospf) st.lastPid = st.ospf.pid;
@@ -2554,7 +2847,9 @@
     est.forEach((ip) => { if (!st.bgpUp.has(ip)) { log("%BGP-5-ADJCHANGE: neighbor " + ip + " Up"); st.bgpUp.add(ip); } });
     [...st.bgpUp].forEach((ip) => { if (!est.has(ip)) { log("%BGP-5-ADJCHANGE: neighbor " + ip + " Down Neighbor deleted"); st.bgpUp.delete(ip); } });
     eigrpLogs(st, log);
+    slaRun(st);
     trackLogs(st, log);
+    if (st.statics.length) { const d = rib(st).find((r) => r.len === 0 && r.via); if (d) (st.seenDefault = st.seenDefault || new Set()).add(d.via[0].ip); }
     hsrpLogs(st, log);
     virtLogs(st, log);
   }
@@ -2604,9 +2899,9 @@
     ["priv", "write", (c) => c.out(["Building configuration...", "[OK]"])],
     ["priv", "copy running-config startup-config", (c) => c.out(["Destination filename [startup-config]? ", "Building configuration...", "[OK]"])],
 
-    ["config if vlan rospf rbgp nacls nacle line vrfdef ipvrf vrfaf reigrp track cmap pmap pmapc cp", "end", (c) => endConfig(c)],
+    ["config if vlan rospf rbgp nacls nacle line vrfdef ipvrf vrfaf reigrp track cmap pmap pmapc cp sla slaecho", "end", (c) => endConfig(c)],
     ["config", "exit", (c) => endConfig(c)],
-    ["if vlan rospf rbgp nacls nacle line vrfdef ipvrf reigrp track cmap pmap cp", "exit", (c) => { c.st.mode = "config"; c.st.ctx = null; }],
+    ["if vlan rospf rbgp nacls nacle line vrfdef ipvrf reigrp track cmap pmap cp sla slaecho", "exit", (c) => { c.st.mode = "config"; c.st.ctx = null; }],
     ["config", "hostname <word>", (c) => (c.st.host = c.args[0])],
     ["config", "vlan <vlans>", (c) => {
       c.args[0].forEach((v) => { if (!c.st.vlans.has(v)) c.st.vlans.set(v, vlanName(v)); });
@@ -2756,8 +3051,8 @@
     }
   }
 
-  const CMDS = { sw: compile(DEFS, "sw"), rt: compile(DEFS.concat(ROUTER_DEFS), "rt") };
-  const CONFIG_MODES = ["config", "if", "vlan", "rospf", "rbgp", "nacls", "nacle", "line", "vrfdef", "ipvrf", "vrfaf", "reigrp", "track", "cmap", "pmap", "pmapc", "cp"];
+  const CMDS = { sw: compile(DEFS.concat(SPAN_DEFS), "sw"), rt: compile(DEFS.concat(ROUTER_DEFS), "rt") };
+  const CONFIG_MODES = ["config", "if", "vlan", "rospf", "rbgp", "nacls", "nacle", "line", "vrfdef", "ipvrf", "vrfaf", "reigrp", "track", "cmap", "pmap", "pmapc", "cp", "sla", "slaecho"];
 
   // ---------------------------------------------------------------- 機器の動きから出るログ
   function afterCommand(st, log) {
@@ -4142,6 +4437,179 @@
       ],
     },
 
+    // ---------------------------------------------------------------- ネットワーク保証
+    span: {
+      title: "SPAN で通信をコピーする",
+      figure: '<svg viewBox="0 0 640 180" role="img" aria-label="SW1のGi1/0/1にファイルサーバ、Gi1/0/2に社員のPC、Gi1/0/24に解析用のPC"><path class="ln" d="M170 44 L235 80 M170 136 L235 100 M405 90 H470"/><rect class="pc" x="20" y="24" width="150" height="40" rx="8"/><text class="s" x="95" y="49" text-anchor="middle">ファイルサーバ</text><rect class="pc" x="20" y="116" width="150" height="40" rx="8"/><text class="s" x="95" y="141" text-anchor="middle">社員の PC</text><rect class="sw" x="235" y="62" width="170" height="56" rx="10"/><text class="t" x="320" y="95" text-anchor="middle">SW1</text><rect class="pc" x="470" y="66" width="150" height="48" rx="8"/><text class="t" x="545" y="87" text-anchor="middle">解析用の PC</text><text class="s" x="545" y="104" text-anchor="middle">Wireshark</text><text class="s" x="214" y="52" text-anchor="middle">Gi1/0/1</text><text class="s" x="214" y="140" text-anchor="middle">Gi1/0/2</text><text class="s" x="437" y="82" text-anchor="middle">Gi1/0/24</text><text class="s" x="320" y="170" text-anchor="middle">サーバのポート（Gi1/0/1）の送受信を、Gi1/0/24 にコピーする</text></svg>',
+      lead: "ファイルサーバとの通信が遅いという相談。サーバのポートの通信を、解析用の PC にコピーして調べる。",
+      facts: [["Gi1/0/1", "ファイルサーバ（VLAN 10）"], ["Gi1/0/2", "社員の PC（VLAN 10）"], ["Gi1/0/24", "解析用の PC（Wireshark を起動済み）"]],
+      goals: [
+        "SPAN のセッション 1 を作り、Gi1/0/1 の送受信の両方をコピー元にする",
+        "コピー先を Gi1/0/24（解析用の PC）にする",
+        "show monitor session 1 で確かめる",
+        "show interfaces status で、Gi1/0/24 がふだんの通信をしない状態（monitoring）になったことを確かめる",
+      ],
+      links: { "Gi1/0/1": { hosts: ["192.168.10.5"] }, "Gi1/0/2": { hosts: ["192.168.10.11"] }, "Gi1/0/24": { hosts: ["192.168.10.99"] } },
+      setup(st) {
+        st.vlans.set(10, "SALES");
+        ["Gi1/0/1", "Gi1/0/2", "Gi1/0/24"].forEach((k) => { st.ifs[k].mode = "access"; st.ifs[k].access = 10; });
+      },
+      checks: [
+        ["セッション 1 のコピー元が Gi1/0/1（送受信の両方）", (st) => { const m = st.mon[1]; return !!m && m.src.length === 1 && m.src[0].ifk === "Gi1/0/1" && m.src[0].dir === "both"; }],
+        ["セッション 1 のコピー先が Gi1/0/24", (st) => !!st.mon[1] && st.mon[1].dst === "Gi1/0/24"],
+        ["社員の PC のポート（Gi1/0/2）はコピー先にしていない", (st) => !isMonDst(st, "Gi1/0/2")],
+      ],
+      hint:
+        "<p>コピー元は <code>monitor session 1 source interface Gi1/0/1 both</code>、コピー先は <code>monitor session 1 destination interface Gi1/0/24</code>。<br>both（送受信）は書かなくても既定で both。rx は受信だけ、tx は送信だけ。<br>コピー先のポートは、ふだんの通信をしなくなる（解析用の PC は、そのポートではネットワークを使えない）。</p>",
+      answer: [
+        { dev: "SW1", lines: [
+          "enable",
+          "configure terminal",
+          "monitor session 1 source interface Gi1/0/1 both   ! コピー元（送受信の両方）",
+          "monitor session 1 destination interface Gi1/0/24   ! コピー先（解析用の PC）",
+          "end",
+          "show monitor session 1   ! Source Ports の Both に Gi1/0/1、Destination Ports に Gi1/0/24",
+          "show interfaces status   ! Gi1/0/24 は monitoring",
+        ] },
+      ],
+    },
+
+    ipsla: {
+      title: "IP SLA で回線を切り替える",
+      device: "router",
+      figure: '<svg viewBox="0 0 640 210" role="img" aria-label="R1がISP1とISP2につながり、ISP1の先のインターネットに8.8.8.8がある構成"><path class="ln" d="M140 105 H190 M300 92 L380 48 M300 118 L380 162 M490 48 L530 86 M490 162 L530 124"/><rect class="pc" x="20" y="84" width="120" height="42" rx="8"/><text class="s" x="80" y="103" text-anchor="middle">LAN</text><text class="s" x="80" y="118" text-anchor="middle">192.168.1.0/24</text><rect class="sw" x="190" y="80" width="110" height="50" rx="18"/><text class="t" x="245" y="110" text-anchor="middle">R1</text><rect class="box" x="380" y="26" width="110" height="44" rx="18"/><text class="t" x="435" y="53" text-anchor="middle">ISP1</text><rect class="box" x="380" y="140" width="110" height="44" rx="18"/><text class="t" x="435" y="167" text-anchor="middle">ISP2</text><rect class="pc" x="530" y="80" width="100" height="50" rx="8"/><text class="t" x="580" y="101" text-anchor="middle">インターネット</text><text class="s" x="580" y="118" text-anchor="middle">8.8.8.8</text><text class="s" x="340" y="58" text-anchor="end">Gi0/0 .2</text><text class="s" x="340" y="160" text-anchor="end">Gi0/1 .2</text><text class="s" x="375" y="20" text-anchor="end">203.0.113.0/30（.1 が ISP1）</text><text class="s" x="375" y="200" text-anchor="end">198.51.100.0/30（.1 が ISP2）</text><text class="s" x="512" y="40">ISP1 の Gi0/1</text></svg>',
+      lead: "ふだんは ISP1 を使い、ISP1 の先が切れたら ISP2 に切り替える。R1 と ISP1 の間のリンクは生きたまま、ISP1 の上流だけが切れることがある。",
+      facts: [["Gi0/0", "203.0.113.2/30 → ISP1（203.0.113.1）"], ["Gi0/1", "198.51.100.2/30 → ISP2（198.51.100.1）"], ["Gi0/2", "192.168.1.1/24 → LAN"], ["既定経路", "ip route 0.0.0.0 0.0.0.0 203.0.113.1（設定済み。ISP1 の上流が切れても消えない）"]],
+      goals: [
+        "ISP1 の先の 8.8.8.8 に、10 秒ごとに ping を打つ IP SLA 1 を作り、いますぐ測り始める（ずっと）",
+        "IP SLA 1 の結果（届くかどうか）を見るトラッキング 1 を作る",
+        "ISP1 経由の既定経路を track 1 付きにし、ISP2 経由の予備の既定経路（AD 10）を足す",
+        "8.8.8.8 への ping がいつも ISP1 を通るように、8.8.8.8/32 の静的経路を ISP1 向けに足す",
+        "ISP1 のタブで Gi0/1（ISP1 の上流）を shutdown し、既定経路が ISP2 経由に変わるのを確かめる。no shutdown で戻す",
+      ],
+      links: { "Gi0/2": { lan: true, hosts: ["192.168.1.10"] } },
+      devices: {
+        ISP1: {
+          links: { "Gi0/1": { internet: true, hosts: ["8.8.8.8"] } },
+          setup(st) { setIp(st, "Gi0/0", "203.0.113.1", "255.255.255.252"); setIp(st, "Gi0/1", "100.64.1.1", "255.255.255.252"); },
+        },
+        ISP2: {
+          links: { "Gi0/1": { internet: true, hosts: ["8.8.8.8"] } },
+          setup(st) { setIp(st, "Gi0/0", "198.51.100.1", "255.255.255.252"); setIp(st, "Gi0/1", "100.64.2.1", "255.255.255.252"); },
+        },
+      },
+      conns: [["R1", "Gi0/0", "ISP1", "Gi0/0"], ["R1", "Gi0/1", "ISP2", "Gi0/0"]],
+      setup(st) {
+        setIp(st, "Gi0/0", "203.0.113.2", "255.255.255.252");
+        setIp(st, "Gi0/1", "198.51.100.2", "255.255.255.252");
+        setIp(st, "Gi0/2", "192.168.1.1", "255.255.255.0");
+        st.statics.push({ net: "0.0.0.0", len: 0, nh: "203.0.113.1" });
+      },
+      checks: [
+        ["IP SLA 1 が 8.8.8.8 に icmp-echo で、動いている", (st) => !!st.slas[1] && st.slas[1].target === "8.8.8.8" && st.slas[1].scheduled],
+        ["track 1 が IP SLA 1 を見ている", (st) => !!st.tracks[1] && st.tracks[1].sla === 1],
+        ["ISP1 経由の既定経路に track 1、ISP2 経由は AD を大きくした予備", (st) =>
+          st.statics.some((r) => r.len === 0 && r.nh === "203.0.113.1" && r.track === 1) && !st.statics.some((r) => r.len === 0 && r.nh === "203.0.113.1" && r.track == null) &&
+          st.statics.some((r) => r.len === 0 && r.nh === "198.51.100.1" && r.ad > 1 && r.track == null)],
+        ["8.8.8.8/32 が ISP1（203.0.113.1）向け", (st) => st.statics.some((r) => r.net === "8.8.8.8" && r.len === 32 && r.nh === "203.0.113.1" && r.track == null)],
+        ["ISP1 の上流が切れたとき、既定経路が ISP2 経由に変わった", (st) => !!st.seenDefault && st.seenDefault.has("198.51.100.1")],
+        ["いまは ISP1 の上流が戻り、既定経路が ISP1 経由", (st) => { const i1 = st.world.devs.ISP1; const d = rib(st).find((r) => r.len === 0 && r.via); return linkUp(i1, "Gi0/1") && !!d && d.via[0].ip === "203.0.113.1"; }],
+      ],
+      hint:
+        "<p>IP SLA は <code>ip sla 1</code> → <code>icmp-echo 8.8.8.8 source-interface Gi0/0</code> → <code>frequency 10</code>。作っただけでは動かないので、<code>ip sla schedule 1 life forever start-time now</code> で測り始める。<br>結果を見るのは <code>track 1 ip sla 1 reachability</code>。静的経路の最後に <code>track 1</code> を付けると、届かないときは経路が消える。<br>予備の経路は AD を大きくする（<code>ip route 0.0.0.0 0.0.0.0 198.51.100.1 10</code>）。ふだんは隠れていて、ISP1 側が消えたときだけ載る（浮動静的経路）。<br>8.8.8.8/32 の経路がないと、切り替わったあとの ping は ISP2 を通って届くので、track が戻り、また ISP1 に戻って届かなくなる……をくり返す。</p>",
+      answer: [
+        { dev: "R1", note: "IP SLA・トラッキング・静的経路", lines: [
+          "enable",
+          "configure terminal",
+          "ip sla 1",
+          " icmp-echo 8.8.8.8 source-interface Gi0/0   ! ISP1 の先に ping を打つ",
+          " frequency 10   ! 10 秒ごと",
+          " exit",
+          "ip sla schedule 1 life forever start-time now   ! いますぐ、ずっと測る",
+          "track 1 ip sla 1 reachability   ! 届くかどうかを見張る",
+          " exit",
+          "ip route 0.0.0.0 0.0.0.0 203.0.113.1 track 1   ! 届かなければ消える",
+          "ip route 0.0.0.0 0.0.0.0 198.51.100.1 10   ! 予備（AD 10。ふだんは隠れている）",
+          "ip route 8.8.8.8 255.255.255.255 203.0.113.1   ! ping はいつも ISP1 を通す",
+          "end",
+          "show ip sla statistics   ! return code: OK",
+          "show track   ! Reachability is Up",
+          "show ip route static   ! 既定経路は 203.0.113.1 経由",
+        ] },
+        { dev: "ISP1", note: "タブで ISP1 に切り替えて、上流が切れたつもり", lines: [
+          "enable",
+          "configure terminal",
+          "interface Gi0/1",
+          " shutdown   ! R1 との間のリンクは生きたまま",
+          " end",
+        ] },
+        { dev: "R1", note: "R1 に戻って確かめる", lines: [
+          "show track   ! Reachability is Down",
+          "show ip route static   ! 既定経路が 198.51.100.1 経由 [10/0] に変わった",
+        ] },
+        { dev: "ISP1", note: "ISP1 の上流を戻す", lines: [
+          "configure terminal",
+          "interface Gi0/1",
+          " no shutdown",
+          " end",
+        ] },
+        { dev: "R1", note: "R1 で、ISP1 に戻ったことを確かめる", lines: [
+          "show ip route static   ! 既定経路が 203.0.113.1 経由に戻った",
+        ] },
+      ],
+    },
+
+    "syslog-snmp": {
+      title: "syslog と SNMPv3 で監視する",
+      device: "router",
+      figure: '<svg viewBox="0 0 640 150" role="img" aria-label="R1のGi0/0側の管理用LANに監視サーバがある構成"><path class="ln" d="M190 70 H290 M430 70 H500"/><rect class="pc" x="20" y="46" width="170" height="48" rx="8"/><text class="t" x="105" y="67" text-anchor="middle">監視サーバ</text><text class="s" x="105" y="84" text-anchor="middle">10.0.99.50</text><rect class="sw" x="290" y="42" width="140" height="56" rx="18"/><text class="t" x="360" y="76" text-anchor="middle">R1</text><rect class="pc" x="500" y="50" width="120" height="40" rx="8"/><text class="s" x="560" y="75" text-anchor="middle">社員の LAN</text><text class="s" x="284" y="62" text-anchor="end">Gi0/0</text><text class="s" x="436" y="62">Gi0/1</text><text class="s" x="320" y="136" text-anchor="middle">R1 のログ（syslog）と SNMP の通知を、監視サーバに送る</text></svg>',
+      lead: "R1 を監視サーバで見張れるようにする。ログは大事なものだけを送り、SNMP は暗号化できる v3 に切り替える。",
+      facts: [["Gi0/0", "10.0.99.1/24 → 管理用の LAN（監視サーバ 10.0.99.50。syslog と SNMP のマネージャ）"], ["Gi0/1", "192.168.1.1/24 → 社員の LAN"], ["SNMP", "いまは v2c のコミュニティ public（RO）で見ている"]],
+      goals: [
+        "syslog を 10.0.99.50 に送る。送るのは warnings（4）より重大なものだけにする",
+        "ログの時刻を、起動からの時間ではなく日付と時刻（ミリ秒まで）にする",
+        "SNMPv3 のグループ NMS-GROUP を、認証と暗号化をする形（priv）で作る",
+        "ユーザ nmsuser を NMS-GROUP に入れる（認証 SHA、暗号化 AES 128。パスワードは自由）",
+        "SNMP の通知を 10.0.99.50 に v3（priv）、ユーザ nmsuser で送る",
+        "v2c のコミュニティ public を消す",
+      ],
+      links: { "Gi0/0": { hosts: ["10.0.99.50"] }, "Gi0/1": { lan: true, hosts: ["192.168.1.10"] } },
+      setup(st) {
+        setIp(st, "Gi0/0", "10.0.99.1", "255.255.255.0");
+        setIp(st, "Gi0/1", "192.168.1.1", "255.255.255.0");
+        st.snmpComms.public = { rw: false, acl: null };
+      },
+      checks: [
+        ["syslog を 10.0.99.50 に送っている", (st) => st.logHosts.includes("10.0.99.50")],
+        ["送るのは warnings（4）まで", (st) => st.logTrap === 4],
+        ["ログの時刻が日付と時刻（ミリ秒まで）", (st) => st.tsLog === "msec"],
+        ["NMS-GROUP が v3 の priv", (st) => !!st.snmpGroups["NMS-GROUP"] && st.snmpGroups["NMS-GROUP"].sec === "priv"],
+        ["nmsuser が NMS-GROUP にいて、SHA と AES 128", (st) => { const u = st.snmpUsers.nmsuser; return !!u && u.group === "NMS-GROUP" && u.auth === "sha" && u.priv === "aes128"; }],
+        ["通知を 10.0.99.50 に v3 priv（nmsuser）で送る", (st) => st.snmpHosts.some((h) => h.ip === "10.0.99.50" && h.ver === "3" && h.sec === "priv" && h.name === "nmsuser")],
+        ["v2c のコミュニティが残っていない", (st) => !Object.keys(st.snmpComms).length],
+      ],
+      hint:
+        "<p>syslog の送り先は <code>logging host 10.0.99.50</code>、送る重大度は <code>logging trap warnings</code>（数字の 4 でもよい。4 以下＝より重大なものが送られる）。<br>時刻は <code>service timestamps log datetime msec</code>。<br>SNMPv3 は、先に <code>snmp-server group NMS-GROUP v3 priv</code> でグループを作り、<code>snmp-server user nmsuser NMS-GROUP v3 auth sha パスワード priv aes 128 パスワード</code> でユーザを入れる。<br>通知の送り先は <code>snmp-server host 10.0.99.50 version 3 priv nmsuser</code>。コミュニティは <code>no snmp-server community public</code> で消す。</p>",
+      answer: [
+        { dev: "R1", lines: [
+          "enable",
+          "configure terminal",
+          "logging host 10.0.99.50   ! syslog の送り先",
+          "logging trap warnings   ! 4（warnings）以下＝重大なものだけ送る",
+          "service timestamps log datetime msec   ! ログに日付と時刻（ミリ秒まで）",
+          "snmp-server group NMS-GROUP v3 priv   ! 認証と暗号化をするグループ",
+          "snmp-server user nmsuser NMS-GROUP v3 auth sha Auth-Pass1 priv aes 128 Priv-Pass1   ! パスワードは show running-config に出ない",
+          "snmp-server host 10.0.99.50 version 3 priv nmsuser   ! 通知の送り先",
+          "snmp-server enable traps   ! 通知を出す",
+          "no snmp-server community public   ! 平文の v2c はやめる",
+          "end",
+          "show logging   ! Trap logging: level warnings、Logging to 10.0.99.50",
+          "show snmp user   ! Authentication Protocol: SHA、Privacy Protocol: AES128",
+          "show snmp group   ! security model:v3 priv",
+        ] },
+      ],
+    },
+
     // ---------------------------------------------------------------- 仮想化
     vrf: {
       title: "VRF で顧客ごとにテーブルを分ける",
@@ -4274,7 +4742,7 @@
   // ---------------------------------------------------------------- 画面
   function prompt(st) {
     if (st.pending) return st.pending.q;
-    const m = { user: ">", priv: "#", config: "(config)#", if: st.range ? "(config-if-range)#" : "(config-if)#", vlan: "(config-vlan)#", rospf: "(config-router)#", rbgp: "(config-router)#", nacls: "(config-std-nacl)#", nacle: "(config-ext-nacl)#", line: "(config-line)#", vrfdef: "(config-vrf)#", ipvrf: "(config-vrf)#", vrfaf: "(config-vrf-af)#", reigrp: "(config-router)#", track: "(config-track)#", cmap: "(config-cmap)#", pmap: "(config-pmap)#", pmapc: "(config-pmap-c)#", cp: "(config-cp)#" }[st.mode];
+    const m = { user: ">", priv: "#", config: "(config)#", if: st.range ? "(config-if-range)#" : "(config-if)#", vlan: "(config-vlan)#", rospf: "(config-router)#", rbgp: "(config-router)#", nacls: "(config-std-nacl)#", nacle: "(config-ext-nacl)#", line: "(config-line)#", vrfdef: "(config-vrf)#", ipvrf: "(config-vrf)#", vrfaf: "(config-vrf-af)#", reigrp: "(config-router)#", track: "(config-track)#", cmap: "(config-cmap)#", pmap: "(config-pmap)#", pmapc: "(config-pmap-c)#", cp: "(config-cp)#", sla: "(config-ip-sla)#", slaecho: "(config-ip-sla-echo)#" }[st.mode];
     return st.host + m;
   }
 
@@ -4504,7 +4972,7 @@
       const T = CMDS[st.dev];
       let r = matchCmd(tokens, T[mode] || []);
       // サブモードで通らないコマンドは、1つ上の設定モードで試す（IOS と同じ動き）
-      if (r.error === "invalid" && ["if", "vlan", "rospf", "rbgp", "nacls", "nacle", "line", "vrfdef", "ipvrf", "vrfaf", "reigrp", "track", "cmap", "pmap", "pmapc", "cp"].includes(mode)) {
+      if (r.error === "invalid" && ["if", "vlan", "rospf", "rbgp", "nacls", "nacle", "line", "vrfdef", "ipvrf", "vrfaf", "reigrp", "track", "cmap", "pmap", "pmapc", "cp", "sla", "slaecho"].includes(mode)) {
         // policy-map のクラスの中で打った class は、1つ上の policy-map のコマンドとして読む
         if (mode === "pmapc") { const r1 = matchCmd(tokens, T.pmap); if (r1.ok) { st.mode = "pmap"; st.ctx = st.ctx.pm; r = r1; } }
         if (!r.ok) { const r2 = matchCmd(tokens, T.config); if (r2.ok) { st.mode = "config"; st.ctx = null; r = r2; } }
