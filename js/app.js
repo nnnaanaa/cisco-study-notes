@@ -892,7 +892,6 @@
       '<section class="home-hero">' +
       '<p class="home-eyebrow">CCNP Enterprise ・ ENCOR（350-401）</p>' +
       '<h1 class="home-title">Cisco Study Notes</h1>' +
-      '<p class="home-lead">しくみを理解するためのシートと、ブラウザでコマンドを打って試せる演習。</p>' +
       '<div class="home-actions">' +
       (lastMeta ? '<a class="home-btn primary" href="#/' + escHtml(lastMeta.path) + '">続きから：' + escHtml(lastMeta.title) + "</a>" : "") +
       (first ? '<a class="home-btn' + (lastMeta ? "" : " primary") + '" href="#/' + escHtml(first.path) + '">最初から読む</a>' : "") +

@@ -1653,8 +1653,7 @@ html.print-measure .markdown-body pre { overflow: visible; white-space: pre-wrap
   .markdown-body.is-home { max-width: 1040px; }
   .home-hero { padding: 0.5rem 0 2.25rem; margin-bottom: 2.25rem; border-bottom: 1px solid var(--border); }
   .markdown-body .home-eyebrow { margin: 0 0 0.7rem; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.08em; color: var(--accent); }
-  .markdown-body .home-title { margin: 0 0 0.7rem; font-size: clamp(2.1rem, 4.5vw, 2.9rem); font-weight: 800; letter-spacing: -0.035em; line-height: 1.1; }
-  .markdown-body .home-lead { margin: 0 0 1.6rem; max-width: 42em; font-size: 1.06rem; color: var(--text-muted); }
+  .markdown-body .home-title { margin: 0 0 1.5rem; font-size: clamp(2.1rem, 4.5vw, 2.9rem); font-weight: 800; letter-spacing: -0.035em; line-height: 1.1; }
   .home-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-bottom: 2rem; }
   .home-btn {
     display: inline-flex; align-items: center; height: 42px; padding: 0 1.1rem;
