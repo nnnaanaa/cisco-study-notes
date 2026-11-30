@@ -1,0 +1,299 @@
+<h1>アーキテクチャ（設計・高可用性・スイッチングのしくみ・SD-WAN・SD-Access）</h1>
+
+<div class="chips">
+  <span class="chip">3層・2層・スパインリーフ</span>
+  <span class="chip">SSO・NSF</span>
+  <span class="chip">CEF・TCAM</span>
+  <span class="chip">SD-WAN</span>
+  <span class="chip">SD-Access</span>
+</div>
+
+<p>ENCOR のアーキテクチャの分野（配点 15%）は、<strong>ネットワークをどう組み立てるか</strong>を問う。設定よりも、それぞれの設計やしくみの<strong>役割と利点・弱点を説明できる</strong>ことを目指す。</p>
+
+<table>
+  <thead><tr><th>テーマ</th><th>出題のポイント</th></tr></thead>
+  <tbody>
+    <tr><td><strong>設計</strong></td><td>3層・2層（コラプストコア）、スパインリーフ、オンプレミスとクラウド</td></tr>
+    <tr><td><strong>高可用性</strong></td><td>冗長化のやり方、<strong>SSO・NSF</strong>、StackWise Virtual</td></tr>
+    <tr><td><strong>スイッチングのしくみ</strong></td><td>プロセススイッチングと <strong>CEF</strong>、<strong>RIB と FIB</strong>、MAC アドレステーブルと <strong>TCAM</strong></td></tr>
+    <tr><td><strong>SD-WAN</strong></td><td>構成要素と、コントロールプレーン・データプレーン。利点と弱点</td></tr>
+    <tr><td><strong>SD-Access</strong></td><td>構成要素と、コントロールプレーン（LISP）・データプレーン（VXLAN）・ポリシー（SGT）。従来のキャンパスとのつなぎ方</td></tr>
+    <tr><td>無線の設計</td><td>無線のシートでまとめる</td></tr>
+    <tr><td>QoS</td><td><a href="#/ccnp/encor/03-ip-services.html">IP サービス</a>のシートの「QoS」の節</td></tr>
+  </tbody>
+</table>
+
+<!-- ============================================================ -->
+<h2>1. ネットワークの設計</h2>
+
+<h3>3層の階層設計</h3>
+<p>キャンパスのネットワークは、役割ごとに<strong>アクセス・ディストリビューション・コア</strong>の3つの層に分けて組む。層ごとに役割がはっきりするので、障害の範囲を狭くでき、大きくしやすい。</p>
+<figure class="fig">
+  <svg viewBox="0 0 640 190" role="img" aria-label="アクセス層、ディストリビューション層、コア層が左から右へ並ぶ3層の階層設計">
+    <rect class="pc" x="10" y="20" width="120" height="34" rx="8"/><text class="s" x="70" y="42" text-anchor="middle">PC・電話・AP</text>
+    <rect class="pc" x="10" y="130" width="120" height="34" rx="8"/><text class="s" x="70" y="152" text-anchor="middle">PC・電話・AP</text>
+    <rect class="box" x="170" y="20" width="110" height="34" rx="12"/><text class="s" x="225" y="42" text-anchor="middle">アクセス</text>
+    <rect class="box" x="170" y="130" width="110" height="34" rx="12"/><text class="s" x="225" y="152" text-anchor="middle">アクセス</text>
+    <rect class="sw" x="320" y="20" width="140" height="34" rx="12"/><text class="s" x="390" y="42" text-anchor="middle">ディストリビューション</text>
+    <rect class="sw" x="320" y="130" width="140" height="34" rx="12"/><text class="s" x="390" y="152" text-anchor="middle">ディストリビューション</text>
+    <rect class="box" x="500" y="20" width="120" height="34" rx="12"/><text class="s" x="560" y="42" text-anchor="middle">コア</text>
+    <rect class="box" x="500" y="130" width="120" height="34" rx="12"/><text class="s" x="560" y="152" text-anchor="middle">コア</text>
+    <path class="ln" d="M130 37 H170 M130 147 H170 M280 37 H320 M280 147 H320 M280 37 L320 147 M280 147 L320 37 M460 37 H500 M460 147 H500 M460 37 L500 147 M460 147 L500 37 M390 54 V130 M560 54 V130"/>
+    <text class="s" x="225" y="96" text-anchor="middle">端末をつなぐ</text>
+    <text class="s" x="390" y="96" text-anchor="middle">L2 と L3 の境目</text>
+    <text class="s" x="560" y="96" text-anchor="middle">高速に運ぶ</text>
+  </svg>
+</figure>
+<table>
+  <thead><tr><th>層</th><th>役割</th><th>ここでやること</th></tr></thead>
+  <tbody>
+    <tr><td><strong>アクセス</strong></td><td>端末をつなぐ入口</td><td>VLAN、PoE、ポートセキュリティ、802.1X、QoS のマーキング（トラスト境界）</td></tr>
+    <tr><td><strong>ディストリビューション</strong></td><td>アクセス層をまとめ、<strong>L2 と L3 の境目</strong>になる</td><td>VLAN 間のルーティング、FHRP、経路の集約、ACL などのポリシー</td></tr>
+    <tr><td><strong>コア</strong></td><td>ディストリビューション層どうしを<strong>高速につなぐ</strong>背骨</td><td>速く・止まらずに運ぶことだけ。重い処理（ACL など）は置かない</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li><strong>2層（コラプストコア）</strong>：コアとディストリビューションを1つにまとめる。建物が1つ、機器が少ない中小規模で使う</li>
+  <li>ディストリビューションのブロックが増えて、コアがないと<strong>つなぐ線が多くなりすぎる</strong>（フルメッシュ）ときに、3層にする</li>
+</ul>
+
+<h3>L2 アクセスとルーテッドアクセス</h3>
+<table>
+  <thead><tr><th></th><th>L2 アクセス（従来）</th><th>ルーテッドアクセス</th></tr></thead>
+  <tbody>
+    <tr><td>L3 の境目</td><td>ディストリビューション</td><td><strong>アクセス</strong>（アクセススイッチがルーティングする）</td></tr>
+    <tr><td>上へのリンク</td><td>トランク。<strong>STP で片方がブロック</strong>される</td><td>L3 のリンク。<strong>両方を使う</strong>（ECMP）</td></tr>
+    <tr><td>切り替わりの速さ</td><td>STP と FHRP に頼る</td><td>ルーティングプロトコルで速い</td></tr>
+    <tr><td>弱点</td><td>STP のループの心配</td><td><strong>VLAN を複数のアクセススイッチにまたげない</strong></td></tr>
+  </tbody>
+</table>
+
+<h3>スパインリーフ（データセンター）</h3>
+<p>サーバ同士の通信（東西の通信）が多いデータセンターでは、<strong>スパインリーフ</strong>で組む。<strong>すべてのリーフがすべてのスパインにつながり</strong>、リーフ同士はつながない。</p>
+<ul>
+  <li>どのサーバからどのサーバへも、<strong>リーフ → スパイン → リーフ</strong>の同じ段数で届く（遅れが読める）</li>
+  <li>スパインへの道を <strong>ECMP</strong> で全部使う。足りなくなったらスパインを足すだけで広げられる</li>
+</ul>
+
+<h3>オンプレミスとクラウド</h3>
+<table>
+  <thead><tr><th>形</th><th>利用者が管理するもの</th><th>例</th></tr></thead>
+  <tbody>
+    <tr><td>オンプレミス</td><td>すべて（建物、機器、OS、アプリ）</td><td>自社のデータセンター</td></tr>
+    <tr><td><strong>IaaS</strong></td><td>OS から上（機器はクラウド事業者）</td><td>仮想マシンを借りる</td></tr>
+    <tr><td><strong>PaaS</strong></td><td>アプリとデータ（OS や実行環境は事業者）</td><td>アプリの実行環境を借りる</td></tr>
+    <tr><td><strong>SaaS</strong></td><td>使うだけ</td><td>Microsoft 365、Webex</td></tr>
+  </tbody>
+</table>
+
+<!-- ============================================================ -->
+<h2>2. 高可用性</h2>
+
+<h3>冗長化のやり方</h3>
+<table>
+  <thead><tr><th>どこを</th><th>やり方</th></tr></thead>
+  <tbody>
+    <tr><td>機器の中</td><td>電源・ファン・<strong>スーパーバイザ</strong>（制御を担う部品）を2つ持つ</td></tr>
+    <tr><td>機器</td><td>2台で組む。<strong>StackWise Virtual</strong> で2台を1台として動かす</td></tr>
+    <tr><td>リンク</td><td>EtherChannel、ECMP</td></tr>
+    <tr><td>ゲートウェイ</td><td>HSRP・VRRP・GLBP（FHRP）</td></tr>
+  </tbody>
+</table>
+
+<h3>SSO と NSF</h3>
+<p>スーパーバイザが2つある機器で、動いている方が壊れたときに、<strong>通信を止めずに</strong>予備に切り替えるしくみ。</p>
+<table>
+  <thead><tr><th>しくみ</th><th>やること</th></tr></thead>
+  <tbody>
+    <tr><td><strong>SSO</strong>（Stateful Switchover）</td><td>予備のスーパーバイザに、設定と状態（インタフェース、L2 の情報など）を<strong>いつも写しておく</strong>。切り替わってもリンクが落ちない</td></tr>
+    <tr><td><strong>NSF</strong>（Nonstop Forwarding）</td><td>ルーティングプロトコルが立ち上がり直す間も、<strong>FIB（CEF）に残っている情報で転送を続ける</strong>。隣のルータに「経路を消さずに待って」と頼む（<strong>グレースフルリスタート</strong>）</td></tr>
+    <tr><td>NSF-aware</td><td>隣のルータ側の対応。NSF を使う機器の再起動中も、経路を消さずに待ってあげる</td></tr>
+    <tr><td><strong>NSR</strong>（Nonstop Routing）</td><td>ルーティングプロトコルの状態まで予備に写すので、<strong>隣の助けが要らない</strong></td></tr>
+  </tbody>
+</table>
+<pre data-cli="config" data-title="SW1（スーパーバイザが2つある機器）">
+redundancy
+ mode sso   ! 予備のスーパーバイザに状態を写しておく
+!
+router ospf 1
+ nsf   ! 切り替わりの間も転送を続ける（グレースフルリスタート）
+</pre>
+<p><strong>SSO と NSF は一緒に使う</strong>。SSO だけだと、L2 は止まらないが、ルーティングプロトコルの隣接が張り直しになり、経路が一度消える。</p>
+
+<h3>StackWise Virtual</h3>
+<p>2台のスイッチを、<strong>1台の論理的なスイッチ</strong>として動かす（以前の VSS と同じ考え方）。設定と管理は1か所、制御は片方（もう片方は SSO の予備）。</p>
+<ul>
+  <li>下のスイッチから2台へのリンクを、<strong>1つの EtherChannel（MEC）</strong>として束ねられる。<strong>STP でブロックされるリンクがなくなり</strong>、両方を使える</li>
+  <li>2台が1台に見えるので、<strong>FHRP も要らない</strong></li>
+</ul>
+
+<!-- ============================================================ -->
+<h2>3. スイッチングのしくみ（CEF・TCAM）</h2>
+
+<h3>パケットの転送のしかた</h3>
+<table>
+  <thead><tr><th>方式</th><th>しくみ</th><th>速さ</th></tr></thead>
+  <tbody>
+    <tr><td><strong>プロセススイッチング</strong></td><td>パケットごとに <strong>CPU</strong> がルーティングテーブルを調べる</td><td>遅い</td></tr>
+    <tr><td>ファストスイッチング</td><td>最初のパケットだけ CPU で調べ、結果をキャッシュして後は使い回す</td><td>中くらい（キャッシュがあふれると遅い）</td></tr>
+    <tr><td><strong>CEF</strong></td><td>ルーティングテーブルから、<strong>転送用の表（FIB）と隣接の表</strong>を前もって作っておく</td><td><strong>速い</strong>（いまの既定）</td></tr>
+  </tbody>
+</table>
+<p>CEF でも、ルータ宛ての通信、TTL が切れたパケット、IP オプション付きのパケットなどは CPU で処理される（<strong>パント</strong>）。CoPP はこの CPU を守る。</p>
+
+<h3>RIB・FIB・隣接の表</h3>
+<figure class="fig">
+  <svg viewBox="0 0 640 150" role="img" aria-label="ルーティングプロトコルがRIBを作り、RIBからFIBと隣接の表を作り、ハードウェアのTCAMに書く">
+    <rect class="pc" x="10" y="50" width="120" height="44" rx="8"/><text class="s" x="70" y="70" text-anchor="middle">OSPF・BGP</text><text class="s" x="70" y="86" text-anchor="middle">静的経路・直結</text>
+    <rect class="box" x="170" y="50" width="120" height="44" rx="12"/><text class="t" x="230" y="70" text-anchor="middle">RIB</text><text class="s" x="230" y="86" text-anchor="middle">show ip route</text>
+    <rect class="sw" x="330" y="16" width="130" height="44" rx="12"/><text class="t" x="395" y="36" text-anchor="middle">FIB</text><text class="s" x="395" y="52" text-anchor="middle">show ip cef</text>
+    <rect class="sw" x="330" y="84" width="130" height="44" rx="12"/><text class="t" x="395" y="104" text-anchor="middle">隣接の表</text><text class="s" x="395" y="120" text-anchor="middle">show adjacency</text>
+    <rect class="tag" x="500" y="50" width="130" height="44" rx="6"/><text class="t" x="565" y="70" text-anchor="middle">TCAM</text><text class="s" x="565" y="86" text-anchor="middle">ハードウェア</text>
+    <path class="ln" d="M130 72 H170 M290 66 L330 38 M290 78 L330 106 M460 38 L500 66 M460 106 L500 78"/>
+  </svg>
+</figure>
+<table>
+  <thead><tr><th>表</th><th>中身</th></tr></thead>
+  <tbody>
+    <tr><td><strong>RIB</strong>（ルーティングテーブル）</td><td>ルーティングプロトコルが選んだ経路。<strong>制御プレーン</strong>のもの</td></tr>
+    <tr><td><strong>FIB</strong></td><td>RIB から作った転送用の表。再帰的な経路（次ホップの次ホップ）も解決済みで、<strong>そのまま転送に使える</strong>。データプレーンのもの</td></tr>
+    <tr><td><strong>隣接の表</strong></td><td>次ホップごとの、付け替える <strong>L2 ヘッダ</strong>（相手の MAC アドレス。ARP で調べたもの）</td></tr>
+  </tbody>
+</table>
+<pre data-cli="show" data-title="show ip cef 192.168.3.0">
+R1# show ip cef 192.168.3.0
+192.168.3.0/24
+  nexthop <span data-tip="次ホップ。隣接の表に、この相手の MAC アドレスがある">10.0.13.2</span> <span data-tip="出ていくインタフェース">GigabitEthernet0/1</span>
+</pre>
+<p>等コストの経路が複数あるとき、CEF は既定で<strong>宛先ごと</strong>（送信元と宛先の組ごと）に道を振り分ける（per-destination）。パケットごとに振り分けると、順番が入れ替わるので使わない。</p>
+
+<h3>MAC アドレステーブルと TCAM</h3>
+<table>
+  <thead><tr><th>メモリ</th><th>探し方</th><th>使うもの</th></tr></thead>
+  <tbody>
+    <tr><td><strong>CAM</strong></td><td><strong>完全に一致</strong>するものを探す（0 か 1）</td><td><strong>MAC アドレステーブル</strong>（VLAN と MAC アドレスで探す）</td></tr>
+    <tr><td><strong>TCAM</strong></td><td>0・1 に加えて「<strong>どちらでもよい（X）</strong>」を持てる。<strong>一度に全部を比べて</strong>、最初に一致したものを返す</td><td><strong>FIB（最長一致）</strong>、ACL、QoS</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>TCAM はハードウェアで一度に比べるので、ACL の行数が増えても<strong>転送の速さは変わらない</strong></li>
+  <li>そのかわり容量が決まっている。経路や ACL を入れすぎるとあふれ、CPU での処理になって遅くなる。Catalyst では <strong>SDM テンプレート</strong>で、何にどれだけ割り当てるかを選ぶ</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2>4. SD-WAN</h2>
+
+<h3>何のための技術か</h3>
+<p>拠点をつなぐ WAN を、MPLS・インターネット・LTE など<strong>どんな回線でも同じように</strong>使えるようにし、<strong>コントローラからまとめて</strong>設定・管理する。回線の品質を見て、アプリごとに使う回線を自動で選ぶ。</p>
+<figure class="fig">
+  <svg viewBox="0 0 640 210" role="img" aria-label="SD-WAN Manager、Validator、Controllerが上に並び、拠点のWANエッジ同士がIPsecトンネルでつながる">
+    <rect class="box" x="30" y="14" width="170" height="46" rx="14"/><text class="t" x="115" y="34" text-anchor="middle">SD-WAN Manager</text><text class="s" x="115" y="50" text-anchor="middle">管理（GUI・API）</text>
+    <rect class="box" x="235" y="14" width="170" height="46" rx="14"/><text class="t" x="320" y="34" text-anchor="middle">SD-WAN Validator</text><text class="s" x="320" y="50" text-anchor="middle">認証・NAT 越え</text>
+    <rect class="box" x="440" y="14" width="170" height="46" rx="14"/><text class="t" x="525" y="34" text-anchor="middle">SD-WAN Controller</text><text class="s" x="525" y="50" text-anchor="middle">経路とポリシー（OMP）</text>
+    <rect class="sw" x="40" y="140" width="160" height="48" rx="14"/><text class="t" x="120" y="162" text-anchor="middle">WAN エッジ</text><text class="s" x="120" y="178" text-anchor="middle">拠点 A</text>
+    <rect class="sw" x="440" y="140" width="160" height="48" rx="14"/><text class="t" x="520" y="162" text-anchor="middle">WAN エッジ</text><text class="s" x="520" y="178" text-anchor="middle">拠点 B</text>
+    <path class="ln" d="M120 140 L115 60 M120 140 L320 60 M120 140 L525 60 M520 140 L525 60 M520 140 L320 60 M520 140 L115 60"/>
+    <path class="fwd" d="M200 164 H440"/>
+    <text class="s" x="320" y="156" text-anchor="middle">IPsec トンネル（データプレーン）</text>
+    <text class="s" x="320" y="202" text-anchor="middle">MPLS・インターネット・LTE のどれの上でも張れる</text>
+  </svg>
+</figure>
+<table>
+  <thead><tr><th>構成要素（旧名）</th><th>プレーン</th><th>役割</th></tr></thead>
+  <tbody>
+    <tr><td><strong>SD-WAN Manager</strong>（vManage）</td><td>管理</td><td>設定・監視の画面と API。テンプレートやポリシーを作る</td></tr>
+    <tr><td><strong>SD-WAN Validator</strong>（vBond）</td><td>オーケストレーション</td><td>最初の<strong>認証</strong>と、ほかの構成要素の場所の案内。<strong>NAT 越え</strong>を助ける</td></tr>
+    <tr><td><strong>SD-WAN Controller</strong>（vSmart）</td><td><strong>コントロール</strong></td><td><strong>OMP</strong> で経路・TLOC・暗号鍵を WAN エッジに配り、ポリシーをかける</td></tr>
+    <tr><td><strong>WAN エッジ</strong>（vEdge・cEdge）</td><td><strong>データ</strong></td><td>拠点のルータ。ほかの拠点と <strong>IPsec</strong> のトンネルを張って転送する</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li><strong>OMP</strong>：Controller と WAN エッジの間で、経路やポリシーをやり取りするプロトコル。WAN エッジ同士は経路を直接交換しない</li>
+  <li><strong>TLOC</strong>：WAN エッジの、回線ごとの接続点（トンネルの端）。システム IP・色（回線の種類）・カプセル化の組</li>
+  <li><strong>BFD</strong> でトンネルごとに遅れ・欠け・揺らぎを測り、<strong>アプリケーション認識型ルーティング</strong>で条件に合う回線を選ぶ</li>
+</ul>
+<table>
+  <thead><tr><th>利点</th><th>弱点・注意</th></tr></thead>
+  <tbody>
+    <tr><td>回線の種類を選ばない（安いインターネット回線を使える）<br>設定とポリシーを1か所で管理、ゼロタッチで拠点を追加<br>回線の品質を見て、アプリごとに道を選ぶ</td><td>コントローラとの通信が要る（切れても、しばらくはそれまでの情報で転送は続く）<br>IPsec のヘッダの分だけ、使える MTU が小さくなる<br>インターネット回線は品質の保証がない</td></tr>
+  </tbody>
+</table>
+
+<!-- ============================================================ -->
+<h2>5. SD-Access</h2>
+
+<h3>何のための技術か</h3>
+<p>キャンパスの LAN を<strong>ファブリック</strong>（オーバーレイ）として作り、<strong>Catalyst Center から自動で設定</strong>する。端末を<strong>どこにつないでも同じポリシー</strong>（どの VN に入り、誰と通信できるか）がかかる。</p>
+<table>
+  <thead><tr><th>プレーン</th><th>使う技術</th><th>やること</th></tr></thead>
+  <tbody>
+    <tr><td><strong>コントロールプレーン</strong></td><td><strong>LISP</strong></td><td>端末（EID）がどのエッジノード（RLOC）の先にいるかを、コントロールプレーンノードに登録して問い合わせる</td></tr>
+    <tr><td><strong>データプレーン</strong></td><td><strong>VXLAN</strong></td><td>エッジノード同士で、元のフレームを UDP で包んで運ぶ</td></tr>
+    <tr><td><strong>ポリシープレーン</strong></td><td><strong>Cisco TrustSec</strong>（SGT）</td><td>端末のグループ（<strong>SGT</strong>）を VXLAN のヘッダに入れて運び、グループ同士で通信してよいかを決める</td></tr>
+    <tr><td>管理プレーン</td><td><strong>Catalyst Center</strong></td><td>ファブリックの設定・自動化・アシュアランス</td></tr>
+  </tbody>
+</table>
+
+<h3>ファブリックの役割</h3>
+<figure class="fig">
+  <svg viewBox="0 0 640 190" role="img" aria-label="エッジノード、コントロールプレーンノード、ボーダーノードがアンダーレイの上でVXLANでつながる">
+    <rect class="pc" x="10" y="30" width="100" height="34" rx="8"/><text class="s" x="60" y="52" text-anchor="middle">端末 A</text>
+    <rect class="pc" x="10" y="120" width="100" height="34" rx="8"/><text class="s" x="60" y="142" text-anchor="middle">端末 B</text>
+    <rect class="sw" x="140" y="28" width="130" height="38" rx="12"/><text class="s" x="205" y="52" text-anchor="middle">エッジノード</text>
+    <rect class="sw" x="140" y="118" width="130" height="38" rx="12"/><text class="s" x="205" y="142" text-anchor="middle">エッジノード</text>
+    <rect class="box" x="320" y="70" width="150" height="44" rx="12"/><text class="t" x="395" y="90" text-anchor="middle">コントロール</text><text class="s" x="395" y="106" text-anchor="middle">プレーンノード（LISP）</text>
+    <rect class="box" x="500" y="70" width="130" height="44" rx="12"/><text class="t" x="565" y="90" text-anchor="middle">ボーダー</text><text class="s" x="565" y="106" text-anchor="middle">ノード（外への出口）</text>
+    <path class="ln" d="M110 47 H140 M110 137 H140 M270 47 L320 84 M270 137 L320 100 M470 92 H500"/>
+    <path class="fwd" d="M205 66 V118"/>
+    <text class="s" x="214" y="96">VXLAN</text>
+    <text class="s" x="320" y="180" text-anchor="middle">すべて、ふつうの IP ネットワーク（アンダーレイ）の上のオーバーレイ</text>
+  </svg>
+</figure>
+<table>
+  <thead><tr><th>役割</th><th>やること</th></tr></thead>
+  <tbody>
+    <tr><td><strong>エッジノード</strong></td><td>端末をつなぐスイッチ。端末を LISP に登録し、VXLAN で包む。端末の<strong>ゲートウェイ</strong>（エニーキャストゲートウェイ。どのエッジでも同じ IP）</td></tr>
+    <tr><td><strong>コントロールプレーンノード</strong></td><td>LISP のマップサーバ・マップリゾルバ。<strong>端末がどのエッジにいるか</strong>の表を持つ</td></tr>
+    <tr><td><strong>ボーダーノード</strong></td><td>ファブリックと<strong>外（従来のネットワーク、WAN、データセンター）</strong>をつなぐ出口</td></tr>
+    <tr><td>ファブリック WLC・AP</td><td>無線の端末もファブリックに入れる（AP から VXLAN で運ぶ）</td></tr>
+    <tr><td><strong>ISE</strong></td><td>端末を認証し、<strong>SGT</strong> を決める。ポリシーを配る</td></tr>
+  </tbody>
+</table>
+
+<h3>2段のセグメンテーション</h3>
+<table>
+  <thead><tr><th></th><th>マクロセグメンテーション</th><th>マイクロセグメンテーション</th></tr></thead>
+  <tbody>
+    <tr><td>分ける単位</td><td><strong>VN</strong>（バーチャルネットワーク ＝ <strong>VRF</strong>）</td><td><strong>SGT</strong>（同じ VN の中のグループ）</td></tr>
+    <tr><td>例</td><td>社員・ゲスト・IoT を完全に分ける</td><td>社員の中で、営業と経理の PC 同士は通信させない</td></tr>
+    <tr><td>違う単位どうしの通信</td><td>ファブリックの外（<strong>フュージョンルータ</strong>など）を通さないとできない</td><td><strong>SGACL</strong> で許可・拒否を決める</td></tr>
+  </tbody>
+</table>
+
+<h3>従来のキャンパスとのつなぎ方</h3>
+<ul>
+  <li>ファブリックの外とは<strong>ボーダーノード</strong>でつなぐ。外への出口（インターネットなど）は<strong>外部ボーダー</strong>、知っている社内のネットワークは<strong>内部ボーダー</strong></li>
+  <li>DHCP や DNS などの共有サービスは、VN の外に置き、<strong>フュージョンルータ</strong>で VN 同士の経路を漏らして使えるようにする</li>
+  <li>ファブリックに入れられない古いスイッチの先の端末は、<strong>L2 ハンドオフ</strong>で同じセグメントとしてつなげる</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2>確認問題</h2>
+<p>カードを押すと答えが出る。</p>
+<div class="flashcards">
+  <div class="fc"><div class="fc-q">3層の階層設計で、L2 と L3 の境目になり、FHRP を動かす層は</div><div class="fc-a"><strong>ディストリビューション層</strong>。</div></div>
+  <div class="fc"><div class="fc-q">コア層に ACL などの重い処理を置かないのはなぜか</div><div class="fc-a">コアの役割は<strong>速く・止まらずに運ぶこと</strong>だけだから。ポリシーはディストリビューションで。</div></div>
+  <div class="fc"><div class="fc-q">ルーテッドアクセスの利点と弱点は</div><div class="fc-a">利点は、STP のブロックがなく<strong>上へのリンクを全部使え</strong>、切り替わりが速いこと。弱点は、<strong>VLAN をアクセススイッチにまたげない</strong>こと。</div></div>
+  <div class="fc"><div class="fc-q">スパインリーフで、リーフ同士をつながないのはなぜか</div><div class="fc-a">どのリーフ間も<strong>リーフ → スパイン → リーフ</strong>の同じ段数にして、遅れを読めるようにし、ECMP で全部の道を使うため。</div></div>
+  <div class="fc"><div class="fc-q">SSO だけで NSF がないと、スーパーバイザが切り替わったときに何が起きるか</div><div class="fc-a">L2 は止まらないが、<strong>ルーティングプロトコルの隣接が張り直し</strong>になり、経路が一度消える。</div></div>
+  <div class="fc"><div class="fc-q">NSF と NSR の違いは</div><div class="fc-a">NSF は再起動中に<strong>隣のルータに待ってもらう</strong>（グレースフルリスタート）。NSR は状態まで写すので<strong>隣の助けが要らない</strong>。</div></div>
+  <div class="fc"><div class="fc-q">StackWise Virtual で、STP でブロックされるリンクがなくなるのはなぜか</div><div class="fc-a">2台が1台に見えるので、下からの2本のリンクを <strong>1つの EtherChannel（MEC）</strong>に束ねられるから。</div></div>
+  <div class="fc"><div class="fc-q">RIB と FIB の違いは</div><div class="fc-a">RIB はルーティングプロトコルが選んだ経路（<strong>制御プレーン</strong>）。FIB は RIB から作った<strong>転送用の表</strong>で、再帰的な次ホップも解決済み（データプレーン）。</div></div>
+  <div class="fc"><div class="fc-q">CEF の隣接の表には何が入っているか</div><div class="fc-a">次ホップごとの、付け替える <strong>L2 ヘッダ</strong>（相手の MAC アドレス）。</div></div>
+  <div class="fc"><div class="fc-q">CAM と TCAM の違い。ACL に使うのはどちらか</div><div class="fc-a">CAM は完全一致（MAC アドレステーブル）。TCAM は「<strong>どちらでもよい</strong>」も持てて最長一致や ACL に使う。ACL は <strong>TCAM</strong>。</div></div>
+  <div class="fc"><div class="fc-q">SD-WAN で、OMP で経路とポリシーを配る構成要素は</div><div class="fc-a"><strong>SD-WAN Controller</strong>（旧 vSmart）。</div></div>
+  <div class="fc"><div class="fc-q">SD-WAN で、最初の認証と NAT 越えを助ける構成要素は</div><div class="fc-a"><strong>SD-WAN Validator</strong>（旧 vBond）。</div></div>
+  <div class="fc"><div class="fc-q">SD-Access のコントロールプレーン・データプレーン・ポリシープレーンで使う技術は</div><div class="fc-a"><strong>LISP</strong>・<strong>VXLAN</strong>・<strong>Cisco TrustSec（SGT）</strong>。</div></div>
+  <div class="fc"><div class="fc-q">SD-Access で、違う VN の端末同士を通信させるには</div><div class="fc-a">ファブリックの外の<strong>フュージョンルータ</strong>などで、VN（VRF）の間の経路を漏らす。</div></div>
+  <div class="fc"><div class="fc-q">SD-Access で、同じ VN の中のグループ同士の通信を制限するのは</div><div class="fc-a"><strong>SGT</strong> と <strong>SGACL</strong>（マイクロセグメンテーション）。</div></div>
+</div>
