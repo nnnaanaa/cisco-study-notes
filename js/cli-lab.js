@@ -140,6 +140,8 @@
     tobj: { help: "<1-1000>", desc: "トラッキングの番号", parse: (t) => numIn(t, 1, 1000) },
     slaid: { help: "<1-2147483647>", desc: "IP SLA の番号", parse: (t) => numIn(t, 1, 2147483647) },
     ad: { help: "<1-255>", desc: "AD（大きくすると予備の経路になる。浮動静的経路）", parse: (t) => numIn(t, 1, 255) },
+    elabel: { help: "LINE", desc: "アクションのラベル（文字として並べる。1.0、2.0 のように書く）", parse: (t) => (/^[\w.]{1,16}$/.test(t) ? t : null) },
+    qline: { help: "LINE", desc: "文字列（\"…\" で囲む）", rest: true, parse: (t) => { const m = t.match(/^"(.*)"$/); const v = m ? m[1] : t; return v.length ? v : null; } },
     msess: { help: "<1-66>", desc: "SPAN のセッション番号", parse: (t) => numIn(t, 1, 66) },
     sev: { help: "<0-7>", desc: "重大度（0〜7、または warnings などの名前。この値より重大なものも含む）", parse: (t) => sevArg(t) },
     bps: { help: "<8000-10000000000>", desc: "レート（bps）", parse: (t) => numIn(t, 8000, 10000000000) },
@@ -162,7 +164,7 @@
     mode: "モード", access: "アクセスポート", dynamic: "DTP で相手と決める", auto: "相手に誘われたらトランクになる",
     desirable: "自分からトランクに誘う", encapsulation: "トランクのカプセル化", dot1q: "IEEE 802.1Q", negotiate: "相手と決める",
     native: "ネイティブ VLAN", allowed: "トランクで運ぶ VLAN", add: "一覧に足す", remove: "一覧から外す", except: "指定した VLAN 以外",
-    all: "すべての VLAN", none: "どの VLAN も運ばない", nonegotiate: "DTP を止める", "channel-group": "EtherChannel に入れる",
+    all: "すべての VLAN", none: "なし（トランクなら、どの VLAN も運ばない）", nonegotiate: "DTP を止める", "channel-group": "EtherChannel に入れる",
     active: "LACP で自分から誘う", passive: "LACP で誘われたら応じる", on: "ネゴシエーションせずに束ねる", shutdown: "ポートを止める",
     description: "説明を付ける", portfast: "すぐ転送を始める（PC 向け）", bpduguard: "BPDU を受けたら止める", priority: "優先度（QoS では優先キュー）",
     root: "ルートブリッジにする", primary: "ルートにする（24576）", secondary: "予備のルートにする（28672）",
@@ -193,6 +195,9 @@
     dscp: "DSCP の値", class: "クラス（種類）を選ぶ", police: "レートを超えた分を捨てる・書き換える（ポリシング）", cir: "認めるレート", "conform-action": "レート以内のときの扱い", "exceed-action": "レートを超えたときの扱い",
     transmit: "そのまま送る", drop: "捨てる", set: "値を書き換える（マーキング）", percent: "割合で指定", remaining: "優先キューの残りに対する割合", "fair-queue": "フローごとに公平に送る（WFQ）",
     "control-plane": "ルータの CPU に向かう通信の入口", "service-policy": "ポリシーを付ける", output: "出ていく向き",
+    event: "EEM のイベント（きっかけ）", manager: "EEM", applet: "アプレット（EEM の動きをまとめたもの）", action: "イベントのときにすること", pattern: "一致させるログの文字（正規表現）",
+    syslog: "syslog", msg: "ログに出す文字", cli: "CLI のコマンド", command: "コマンド", run: "手動で動かす（event none のアプレット）", policy: "ポリシー", registered: "登録されているもの",
+    history: "履歴", events: "イベント",
     sla: "IP SLA（通信の品質を測る）", "icmp-echo": "ping で測る", "source-interface": "送信元のインタフェース", frequency: "測る間隔（秒）", schedule: "測る時間を決める",
     life: "測り続ける期間", forever: "ずっと", "start-time": "測り始める時刻", now: "いますぐ", reachability: "届くかどうかを見る", state: "結果の状態を見る",
     logging: "ログ（syslog）", trap: "サーバに送るログの重大度", buffered: "機器のメモリに残すログ", timestamps: "ログの時刻の付け方", log: "ログ", datetime: "日付と時刻", msec: "ミリ秒まで", uptime: "起動してからの時間",
@@ -320,6 +325,7 @@
       acls: {}, natStatic: [], natDynamic: [], pools: {}, ntp: [], hsrpMem: {}, ntpServers: def.ntpServers || {}, natDest: def.natDest || null, flows: def.flows || null,
       statics: [], vrfs: {},
       eigrp: null, eigrpUp: new Set(), tracks: {}, cmaps: {}, pmaps: {}, cpPolicy: null,
+      applets: {}, eemHist: [], eemSaid: [], ifState: {},
       slas: {}, logHosts: [], logTrap: null, logBuf: null, logSrc: null, tsLog: null, snmpComms: {}, snmpGroups: {}, snmpUsers: {}, snmpHosts: [], snmpLoc: null, snmpContact: null, snmpTraps: false, mon: {},
       xacls: {}, users: {}, domain: null, rsaBits: null, sshVer: null, pwEncrypt: false, enableSecret: null, aaa: false,
       lines: { vty: { transport: null, login: null, password: null, acl: null }, con: { transport: null, login: null, password: null, acl: null } },
@@ -1145,6 +1151,7 @@
     body.push(...secureAclLines(st));
     body.push(...cpLines(st));
     body.push(...secureLineLines(st));
+    body.push(...eemLines(st));
     body.push("end");
     return withHeader(body);
   }
@@ -2801,8 +2808,124 @@
     ["config", "no monitor session <msess> destination interface <if>", (c) => { const m = c.st.mon[c.args[0]]; if (m && m.dst === c.args[1]) m.dst = null; }, "sw"],
   ];
 
+  // ---------------------------------------------------------------- ルータ: インタフェースの up・down のログ
+  function ifLogs(st, log) {
+    Object.keys(st.ifs).filter((k) => k.startsWith("Gi")).sort(ifSortBrief).forEach((k) => {
+      const c = st.ifs[k];
+      const now = c.shut ? "admin" : linkUp(st, k) ? "up" : "down";
+      const prev = st.ifState[k];
+      st.ifState[k] = now;
+      if (prev == null || prev === now) return;
+      const L = longIf(k);
+      if (now === "admin") log("%LINK-5-CHANGED: Interface " + L + ", changed state to administratively down");
+      else log("%LINK-3-UPDOWN: Interface " + L + ", changed state to " + now);
+      if (prev === "up" || now === "up") log("%LINEPROTO-5-UPDOWN: Line protocol on Interface " + L + ", changed state to " + (now === "up" ? "up" : "down"));
+    });
+  }
+
+  // ---------------------------------------------------------------- ルータ: EEM（アプレット）
+  // ログがパターンに一致したら（event syslog）、または event manager run で（event none）、action をラベルの順に実行する
+  function eemMatch(pattern, line) {
+    try { return new RegExp(pattern).test(line); } catch (e) { return line.includes(pattern); }
+  }
+  // action はラベルを「文字」として並べる（IOS と同じ。10 は 2 より前に来る）
+  const eemLabels = (a) => Object.keys(a.actions).sort();
+  function eemExec(st, name, logs) {
+    const a = st.applets[name];
+    const save = { mode: st.mode, ctx: st.ctx, range: st.range, pending: st.pending };
+    st.mode = "user"; st.ctx = null; st.range = false; st.pending = null; // EEM の CLI はユーザ EXEC から始まる
+    const T = CMDS[st.dev];
+    const res = [];
+    eemLabels(a).forEach((lb) => {
+      const x = a.actions[lb];
+      if (x.kind === "syslog") {
+        const m = "%HA_EM-6-LOG: " + name + ": " + x.text;
+        logs.push(m);
+        st.eemSaid.push(m);
+        res.push({ lb, ok: true });
+        return;
+      }
+      const tokens = tokenize(x.text);
+      let r = matchCmd(tokens, T[st.mode] || []);
+      if (!r.ok && CONFIG_MODES.includes(st.mode) && st.mode !== "config") {
+        const r2 = matchCmd(tokens, T.config);
+        if (r2.ok) { st.mode = "config"; st.ctx = null; r = r2; }
+      }
+      if (!r.ok) { res.push({ lb, ok: false, mode: st.mode }); return; }
+      r.cmd.run({ st, args: r.args, cmd: r.cmd, out: () => {}, log: (m) => logs.push(m.replace("by console", "by vty0 (EEM:" + name + ")")), confirm: () => {} });
+      res.push({ lb, ok: true });
+    });
+    Object.assign(st, save);
+    st.eemHist.push({ name, type: a.ev ? a.ev.type : "none", ok: res.every((x) => x.ok), res });
+  }
+  function eemRun(st, logs) {
+    const names = Object.keys(st.applets || {});
+    if (!names.length) return false;
+    let fired = false;
+    logs.slice().forEach((line) => names.forEach((n) => {
+      const a = st.applets[n];
+      if (!a || !a.ev || a.ev.type !== "syslog" || !eemMatch(a.ev.pattern, line)) return;
+      eemExec(st, n, logs);
+      fired = true;
+    }));
+    return fired;
+  }
+  function eemLines(st) {
+    const out = [];
+    Object.keys(st.applets).forEach((n) => {
+      const a = st.applets[n];
+      out.push("event manager applet " + n);
+      if (a.desc) out.push(" description " + a.desc);
+      if (a.ev) out.push(a.ev.type === "syslog" ? ' event syslog pattern "' + a.ev.pattern + '"' : " event none");
+      eemLabels(a).forEach((lb) => { const x = a.actions[lb]; out.push(" action " + lb + (x.kind === "syslog" ? ' syslog msg "' : ' cli command "') + x.text + '"'); });
+      out.push("!");
+    });
+    return out;
+  }
+  function showEemPolicy(st) {
+    const out = ["No.  Class     Type    Event Type          Trap  Time Registered           Name"];
+    Object.keys(st.applets).forEach((n, i) => {
+      const a = st.applets[n];
+      out.push(pad(i + 1, 5) + pad("applet", 10) + pad("user", 8) + pad(a.ev ? a.ev.type : "-", 20) + pad("Off", 6) + pad("Mon Dec 1 12:00:00 2026", 25) + n);
+      if (a.ev && a.ev.type === "syslog") out.push(" pattern {" + a.ev.pattern + "}");
+      out.push(" maxrun 20.000");
+      eemLabels(a).forEach((lb) => { const x = a.actions[lb]; out.push(" action " + lb + (x.kind === "syslog" ? ' syslog msg "' : ' cli command "') + x.text + '"'); });
+      out.push("");
+    });
+    return out;
+  }
+  function showEemHist(st) {
+    const out = ["No.  Job Id Proc Status   Time of Event            Event Type          Name"];
+    st.eemHist.forEach((h, i) => out.push(pad(i + 1, 5) + pad(i + 1, 7) + pad("Actv", 5) + pad(h.ok ? "success" : "failure", 9) + pad("Mon Dec 1 12:0" + Math.min(9, i + 1) + ":05 2026", 25) + pad(h.type, 20) + "applet: " + h.name));
+    return out;
+  }
+  const EEM_DEFS = [
+    ["user priv", "show event manager policy registered", (c) => c.out(showEemPolicy(c.st)), "rt"],
+    ["user priv", "show event manager history events", (c) => c.out(showEemHist(c.st)), "rt"],
+    ["priv", "event manager run <word>", (c) => {
+      const a = c.st.applets[c.args[0]];
+      if (!a || !a.ev || a.ev.type !== "none") { c.out(["EEM policy " + c.args[0] + " not registered with event none Event Detector"]); return; }
+      const logs = [];
+      eemExec(c.st, c.args[0], logs);
+      logs.forEach((m) => c.log(m));
+    }, "rt"],
+    ["config", "event manager applet <word>", (c) => {
+      c.st.applets[c.args[0]] = c.st.applets[c.args[0]] || { ev: null, actions: {}, desc: "" };
+      c.st.mode = "applet"; c.st.ctx = c.args[0];
+    }, "rt"],
+    ["config", "no event manager applet <word>", (c) => delete c.st.applets[c.args[0]], "rt"],
+    ["applet", "event syslog pattern <qline>", (c) => (c.st.applets[c.st.ctx].ev = { type: "syslog", pattern: c.args[0] }), "rt"],
+    ["applet", "event none", (c) => (c.st.applets[c.st.ctx].ev = { type: "none" }), "rt"],
+    ["applet", "action <elabel> cli command <qline>", (c) => (c.st.applets[c.st.ctx].actions[c.args[0]] = { kind: "cli", text: c.args[1] }), "rt"],
+    ["applet", "action <elabel> syslog msg <qline>", (c) => (c.st.applets[c.st.ctx].actions[c.args[0]] = { kind: "syslog", text: c.args[1] }), "rt"],
+    ["applet", "no action <elabel>", (c) => delete c.st.applets[c.st.ctx].actions[c.args[0]], "rt"],
+    ["applet", "description <line>", (c) => (c.st.applets[c.st.ctx].desc = c.args[0]), "rt"],
+  ];
+  ROUTER_DEFS.push(...EEM_DEFS);
+
   // ルータの動きから出るログ（隣接の変化、エリアの不一致、BGP の接続）
   function routerLogs(st, log) {
+    ifLogs(st, log);
     if (st.ospf) st.lastPid = st.ospf.pid;
     const pid = st.lastPid;
     const now = new Map();
@@ -2899,9 +3022,9 @@
     ["priv", "write", (c) => c.out(["Building configuration...", "[OK]"])],
     ["priv", "copy running-config startup-config", (c) => c.out(["Destination filename [startup-config]? ", "Building configuration...", "[OK]"])],
 
-    ["config if vlan rospf rbgp nacls nacle line vrfdef ipvrf vrfaf reigrp track cmap pmap pmapc cp sla slaecho", "end", (c) => endConfig(c)],
+    ["config if vlan rospf rbgp nacls nacle line vrfdef ipvrf vrfaf reigrp track cmap pmap pmapc cp sla slaecho applet", "end", (c) => endConfig(c)],
     ["config", "exit", (c) => endConfig(c)],
-    ["if vlan rospf rbgp nacls nacle line vrfdef ipvrf reigrp track cmap pmap cp sla slaecho", "exit", (c) => { c.st.mode = "config"; c.st.ctx = null; }],
+    ["if vlan rospf rbgp nacls nacle line vrfdef ipvrf reigrp track cmap pmap cp sla slaecho applet", "exit", (c) => { c.st.mode = "config"; c.st.ctx = null; }],
     ["config", "hostname <word>", (c) => (c.st.host = c.args[0])],
     ["config", "vlan <vlans>", (c) => {
       c.args[0].forEach((v) => { if (!c.st.vlans.has(v)) c.st.vlans.set(v, vlanName(v)); });
@@ -3052,7 +3175,7 @@
   }
 
   const CMDS = { sw: compile(DEFS.concat(SPAN_DEFS), "sw"), rt: compile(DEFS.concat(ROUTER_DEFS), "rt") };
-  const CONFIG_MODES = ["config", "if", "vlan", "rospf", "rbgp", "nacls", "nacle", "line", "vrfdef", "ipvrf", "vrfaf", "reigrp", "track", "cmap", "pmap", "pmapc", "cp", "sla", "slaecho"];
+  const CONFIG_MODES = ["config", "if", "vlan", "rospf", "rbgp", "nacls", "nacle", "line", "vrfdef", "ipvrf", "vrfaf", "reigrp", "track", "cmap", "pmap", "pmapc", "cp", "sla", "slaecho", "applet"];
 
   // ---------------------------------------------------------------- 機器の動きから出るログ
   function afterCommand(st, log) {
@@ -4610,6 +4733,61 @@
       ],
     },
 
+    // ---------------------------------------------------------------- 自動化
+    eem: {
+      title: "EEM で障害に自動で対応する",
+      device: "router",
+      figure: '<svg viewBox="0 0 640 190" role="img" aria-label="R1のGi0/0が主回線でISP1へ、Gi0/1が予備の回線でISP2へつながる構成"><path class="ln" d="M140 95 H200 M330 82 L420 44 M330 108 L420 146"/><rect class="pc" x="20" y="74" width="120" height="42" rx="8"/><text class="s" x="80" y="93" text-anchor="middle">LAN</text><text class="s" x="80" y="108" text-anchor="middle">192.168.1.0/24</text><rect class="sw" x="200" y="66" width="130" height="58" rx="18"/><text class="t" x="265" y="92" text-anchor="middle">R1</text><text class="s" x="265" y="110" text-anchor="middle">EEM で見張る</text><rect class="box" x="420" y="22" width="200" height="44" rx="18"/><text class="t" x="520" y="42" text-anchor="middle">ISP1（主回線）</text><text class="s" x="520" y="58" text-anchor="middle">203.0.113.1</text><rect class="pc" x="420" y="124" width="200" height="44" rx="8"/><text class="t" x="520" y="144" text-anchor="middle">ISP2（予備の回線）</text><text class="s" x="520" y="160" text-anchor="middle">198.51.100.1</text><text class="s" x="372" y="52" text-anchor="end">Gi0/0</text><text class="s" x="372" y="150" text-anchor="end">Gi0/1（shutdown）</text></svg>',
+      lead: "WAN の主回線（Gi0/0）が落ちたら、予備の回線（Gi0/1）を自動で no shutdown し、ログに残す。夜中でも人が操作しなくて済むようにする。",
+      facts: [["Gi0/0", "203.0.113.2/30 → 主回線（ISP1）"], ["Gi0/1", "198.51.100.2/30 → 予備の回線（ISP2）。ふだんは shutdown にしている"], ["Gi0/2", "192.168.1.1/24 → LAN"]],
+      goals: [
+        "EEM のアプレット WAN-BACKUP を作る",
+        "Gi0/0 の line protocol が down になったログ（%LINEPROTO-5-UPDOWN）をきっかけに動くようにする",
+        "動いたら Gi0/1 を no shutdown し、WAN backup enabled というログを出す",
+        "Gi0/0 を shutdown して、Gi0/1 が自動で up になることを確かめる（show event manager history events）",
+      ],
+      links: { "Gi0/0": { hosts: ["203.0.113.1"] }, "Gi0/1": { hosts: ["198.51.100.1"] }, "Gi0/2": { lan: true, hosts: ["192.168.1.10"] } },
+      setup(st) {
+        setIp(st, "Gi0/0", "203.0.113.2", "255.255.255.252");
+        setIp(st, "Gi0/1", "198.51.100.2", "255.255.255.252");
+        st.ifs["Gi0/1"].shut = true;
+        setIp(st, "Gi0/2", "192.168.1.1", "255.255.255.0");
+      },
+      checks: [
+        ["アプレット WAN-BACKUP が、syslog のイベントで登録されている", (st) => { const a = st.applets["WAN-BACKUP"]; return !!a && !!a.ev && a.ev.type === "syslog"; }],
+        ["パターンが Gi0/0 の line protocol の down に一致し、Gi0/1 の down や Gi0/0 の up には一致しない", (st) => {
+          const a = st.applets["WAN-BACKUP"];
+          if (!a || !a.ev || a.ev.type !== "syslog") return false;
+          const p = a.ev.pattern;
+          return eemMatch(p, "%LINEPROTO-5-UPDOWN: Line protocol on Interface GigabitEthernet0/0, changed state to down") && !eemMatch(p, "%LINEPROTO-5-UPDOWN: Line protocol on Interface GigabitEthernet0/1, changed state to down") && !eemMatch(p, "%LINEPROTO-5-UPDOWN: Line protocol on Interface GigabitEthernet0/0, changed state to up");
+        }],
+        ["Gi0/0 が落ちたとき、アプレットが最後まで動き、Gi0/1 が no shutdown になった", (st) => st.eemHist.some((h) => h.name === "WAN-BACKUP" && h.ok) && !st.ifs["Gi0/1"].shut],
+        ["アプレットが WAN backup enabled のログを出した", (st) => st.eemSaid.some((m) => /WAN backup enabled/i.test(m))],
+      ],
+      hint:
+        "<p>アプレットは <code>event manager applet WAN-BACKUP</code> で作る。きっかけは <code>event syslog pattern \"GigabitEthernet0/0, changed state to down\"</code>（ログの一部に一致すればよい。正規表現）。<br>コマンドは <code>action 1.0 cli command \"enable\"</code> のように1つずつ書く。EEM の CLI は<strong>ユーザ EXEC から始まる</strong>ので、最初に enable がないと configure terminal が通らない。<br>ログは <code>action 6.0 syslog msg \"WAN backup enabled\"</code>。<br>ラベルは<strong>文字として</strong>並べられる（10 は 2 より前）。1.0、2.0 … のように書くと安全。</p>",
+      answer: [
+        { dev: "R1", lines: [
+          "enable",
+          "configure terminal",
+          "event manager applet WAN-BACKUP",
+          ' event syslog pattern "GigabitEthernet0/0, changed state to down"   ! このログが出たら動く',
+          ' action 1.0 cli command "enable"   ! EEM の CLI はユーザ EXEC から始まる',
+          ' action 2.0 cli command "configure terminal"',
+          ' action 3.0 cli command "interface GigabitEthernet0/1"',
+          ' action 4.0 cli command "no shutdown"   ! 予備の回線を開ける',
+          ' action 5.0 cli command "end"',
+          ' action 6.0 syslog msg "WAN backup enabled"   ! %HA_EM-6-LOG で出る',
+          " exit",
+          "interface Gi0/0",
+          " shutdown   ! 主回線が落ちたつもり",
+          " end",
+          "show event manager history events   ! Status が success",
+          "show ip interface brief   ! Gi0/1 が up/up",
+        ] },
+      ],
+    },
+
     // ---------------------------------------------------------------- 仮想化
     vrf: {
       title: "VRF で顧客ごとにテーブルを分ける",
@@ -4742,7 +4920,7 @@
   // ---------------------------------------------------------------- 画面
   function prompt(st) {
     if (st.pending) return st.pending.q;
-    const m = { user: ">", priv: "#", config: "(config)#", if: st.range ? "(config-if-range)#" : "(config-if)#", vlan: "(config-vlan)#", rospf: "(config-router)#", rbgp: "(config-router)#", nacls: "(config-std-nacl)#", nacle: "(config-ext-nacl)#", line: "(config-line)#", vrfdef: "(config-vrf)#", ipvrf: "(config-vrf)#", vrfaf: "(config-vrf-af)#", reigrp: "(config-router)#", track: "(config-track)#", cmap: "(config-cmap)#", pmap: "(config-pmap)#", pmapc: "(config-pmap-c)#", cp: "(config-cp)#", sla: "(config-ip-sla)#", slaecho: "(config-ip-sla-echo)#" }[st.mode];
+    const m = { user: ">", priv: "#", config: "(config)#", if: st.range ? "(config-if-range)#" : "(config-if)#", vlan: "(config-vlan)#", rospf: "(config-router)#", rbgp: "(config-router)#", nacls: "(config-std-nacl)#", nacle: "(config-ext-nacl)#", line: "(config-line)#", vrfdef: "(config-vrf)#", ipvrf: "(config-vrf)#", vrfaf: "(config-vrf-af)#", reigrp: "(config-router)#", track: "(config-track)#", cmap: "(config-cmap)#", pmap: "(config-pmap)#", pmapc: "(config-pmap-c)#", cp: "(config-cp)#", sla: "(config-ip-sla)#", slaecho: "(config-ip-sla-echo)#", applet: "(config-applet)#" }[st.mode];
     return st.host + m;
   }
 
@@ -4850,6 +5028,7 @@
       world.names.forEach((n) => {
         const logs = n === cur ? curLogs : [];
         afterCommand(world.devs[n], (m) => logs.push(m));
+        if (world.devs[n].dev === "rt" && eemRun(world.devs[n], logs)) { syncWorld(world); afterCommand(world.devs[n], (m) => logs.push(m)); }
         logs.forEach((m) => printTo(n, m, "lab-log"));
       });
       syncWorld(world);
@@ -4972,7 +5151,7 @@
       const T = CMDS[st.dev];
       let r = matchCmd(tokens, T[mode] || []);
       // サブモードで通らないコマンドは、1つ上の設定モードで試す（IOS と同じ動き）
-      if (r.error === "invalid" && ["if", "vlan", "rospf", "rbgp", "nacls", "nacle", "line", "vrfdef", "ipvrf", "vrfaf", "reigrp", "track", "cmap", "pmap", "pmapc", "cp", "sla", "slaecho"].includes(mode)) {
+      if (r.error === "invalid" && ["if", "vlan", "rospf", "rbgp", "nacls", "nacle", "line", "vrfdef", "ipvrf", "vrfaf", "reigrp", "track", "cmap", "pmap", "pmapc", "cp", "sla", "slaecho", "applet"].includes(mode)) {
         // policy-map のクラスの中で打った class は、1つ上の policy-map のコマンドとして読む
         if (mode === "pmapc") { const r1 = matchCmd(tokens, T.pmap); if (r1.ok) { st.mode = "pmap"; st.ctx = st.ctx.pm; r = r1; } }
         if (!r.ok) { const r2 = matchCmd(tokens, T.config); if (r2.ok) { st.mode = "config"; st.ctx = null; r = r2; } }

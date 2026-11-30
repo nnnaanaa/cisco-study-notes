@@ -1,0 +1,300 @@
+<h1>自動化（JSON・Python・YANG・REST API・EEM・Ansible）</h1>
+
+<div class="chips">
+  <span class="chip">JSON</span>
+  <span class="chip">Python</span>
+  <span class="chip">YANG・NETCONF・RESTCONF</span>
+  <span class="chip">REST API</span>
+  <span class="chip">EEM</span>
+  <span class="chip">Ansible・Puppet・Chef</span>
+</div>
+
+<p>ENCOR の自動化の分野（配点 15%）では、プログラムを書く力よりも、<strong>読んで意味が分かること</strong>が問われる。JSON や Python のコードを読めること、YANG・NETCONF・RESTCONF・REST API のしくみを説明できること、EEM のアプレットを組めることを目指す。</p>
+
+<table>
+  <thead><tr><th>テーマ</th><th>出題のポイント</th></tr></thead>
+  <tbody>
+    <tr><td><strong>JSON</strong></td><td>正しい JSON を書ける・誤りを見つけられる</td></tr>
+    <tr><td><strong>Python</strong></td><td>基本の文法を読める。API を呼ぶスクリプトが何をするか分かる</td></tr>
+    <tr><td><strong>YANG</strong></td><td>データモデルの考え方と利点。NETCONF・RESTCONF との関係</td></tr>
+    <tr><td><strong>REST API</strong></td><td>HTTP のメソッドと<strong>応答コード</strong>、Catalyst Center・SD-WAN Manager の API の使い方</td></tr>
+    <tr><td><strong>EEM</strong></td><td>設定・切り分け・情報集めを自動にするアプレットを組める</td></tr>
+    <tr><td><strong>構成管理ツール</strong></td><td>Ansible・Puppet・Chef・SaltStack の違い（<strong>エージェントの有無</strong>、push と pull）</td></tr>
+  </tbody>
+</table>
+
+<!-- ============================================================ -->
+<h2>1. なぜ自動化するか</h2>
+<p>機器を1台ずつ CLI で設定するやり方は、台数が増えると時間がかかり、<strong>打ち間違いや設定のばらつき</strong>が起きやすい。自動化では、プログラムやツールが<strong>API</strong>を通して機器に設定を入れ、状態を読み取る。</p>
+<figure class="fig">
+  <svg viewBox="0 0 640 170" role="img" aria-label="アプリやスクリプトがノースバウンドAPIでコントローラを呼び、コントローラがサウスバウンドで機器を設定する">
+    <rect class="pc" x="20" y="54" width="140" height="56" rx="8"/><text class="t" x="90" y="78" text-anchor="middle">アプリ</text><text class="s" x="90" y="96" text-anchor="middle">スクリプト・ツール</text>
+    <rect class="sw" x="250" y="50" width="140" height="64" rx="16"/><text class="t" x="320" y="76" text-anchor="middle">コントローラ</text><text class="s" x="320" y="94" text-anchor="middle">Catalyst Center など</text>
+    <rect class="box" x="480" y="20" width="140" height="36" rx="14"/><text class="s" x="550" y="43" text-anchor="middle">ルータ</text>
+    <rect class="box" x="480" y="64" width="140" height="36" rx="14"/><text class="s" x="550" y="87" text-anchor="middle">スイッチ</text>
+    <rect class="box" x="480" y="108" width="140" height="36" rx="14"/><text class="s" x="550" y="131" text-anchor="middle">無線 AP・WLC</text>
+    <path class="ln" d="M160 82 H250 M390 82 L480 38 M390 82 H480 M390 82 L480 126"/>
+    <text class="s" x="205" y="72" text-anchor="middle">ノースバウンド</text><text class="s" x="205" y="100" text-anchor="middle">REST API</text>
+    <text class="s" x="435" y="160" text-anchor="middle">サウスバウンド（NETCONF・CLI・SNMP など）</text>
+  </svg>
+</figure>
+<ul>
+  <li><strong>ノースバウンド API</strong>：アプリからコントローラを呼ぶ（上向き）。REST API が多い</li>
+  <li><strong>サウスバウンド API</strong>：コントローラから機器を設定する（下向き）。NETCONF、RESTCONF、CLI（SSH）、SNMP など</li>
+  <li>コントローラを使わずに、スクリプトから機器の NETCONF・RESTCONF を直接呼ぶこともできる</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2>2. JSON</h2>
+
+<h3>書き方の決まり</h3>
+<p><strong>JSON</strong> は、データを文字で表す形式。REST API のやり取りでいちばん使われる。</p>
+<pre data-cli="config" data-title="JSON">
+{   ! オブジェクトは { } で囲む
+  "hostname": "R1",   ! キーは必ず " "（ダブルクォート）で囲む
+  "uptime": 86400,   ! 数値は " " で囲まない
+  "managed": true,   ! true・false・null は小文字で、" " で囲まない
+  "location": null,
+  "interfaces": [   ! 配列は [ ] で囲み、要素を , で区切る
+    { "name": "GigabitEthernet1", "enabled": true },
+    { "name": "GigabitEthernet2", "enabled": false }   ! 最後の要素の後ろに , を付けない
+  ]
+}
+</pre>
+<table>
+  <thead><tr><th>型</th><th>例</th><th>Python で読むと</th></tr></thead>
+  <tbody>
+    <tr><td>オブジェクト</td><td><code>{"a": 1}</code></td><td>辞書（dict）</td></tr>
+    <tr><td>配列</td><td><code>[1, 2]</code></td><td>リスト（list）</td></tr>
+    <tr><td>文字列</td><td><code>"R1"</code></td><td>str</td></tr>
+    <tr><td>数値</td><td><code>86400</code>、<code>1.5</code></td><td>int・float</td></tr>
+    <tr><td>真偽値・null</td><td><code>true</code>、<code>false</code>、<code>null</code></td><td>True、False、None</td></tr>
+  </tbody>
+</table>
+<div class="callout warning">
+  <p>よくある誤り：<strong>シングルクォート</strong>（<code>'R1'</code>）を使う、キーを " " で囲まない、<strong>最後の要素の後ろに , がある</strong>、<code>True</code> のように大文字で書く、<strong>コメントを書く</strong>（JSON にはコメントがない）。</p>
+</div>
+
+<h3>XML・YAML との比べ方</h3>
+<table>
+  <thead><tr><th>形式</th><th>見た目</th><th>主に使う場面</th></tr></thead>
+  <tbody>
+    <tr><td><strong>JSON</strong></td><td><code>{"hostname": "R1"}</code></td><td>REST API、RESTCONF</td></tr>
+    <tr><td><strong>XML</strong></td><td><code>&lt;hostname&gt;R1&lt;/hostname&gt;</code></td><td><strong>NETCONF</strong>、RESTCONF</td></tr>
+    <tr><td><strong>YAML</strong></td><td><code>hostname: R1</code>（<strong>字下げ</strong>で階層を表す）</td><td><strong>Ansible</strong> のプレイブック</td></tr>
+  </tbody>
+</table>
+
+<!-- ============================================================ -->
+<h2>3. Python を読む</h2>
+
+<h3>押さえておく文法</h3>
+<pre data-cli="config" data-title="Python">
+hostname = "R1"   ! 変数に文字列を入れる（型は書かない）
+vlans = [10, 20, 30]   ! リスト。vlans[0] は 10（0 から数える）
+device = {"name": "R1", "ip": "10.0.0.1"}   ! 辞書。device["ip"] は "10.0.0.1"
+for v in vlans:   ! 繰り返し。行末の : と、次の行の字下げが必要
+    print(f"vlan {v}")   ! f"…{v}…" は文字の中に変数を埋め込む
+if len(vlans) > 2:   ! 条件。len() は要素の数
+    print("many")
+def show(name):   ! 関数を定義する
+    return "show " + name   ! 呼び出し元に値を返す
+</pre>
+<ul>
+  <li>Python は<strong>字下げ</strong>でブロック（if・for・def の中身）を表す。{ } は使わない</li>
+  <li><code>#</code> から行末まではコメント</li>
+  <li><code>import</code> でライブラリを読み込む。API を呼ぶときは <strong>requests</strong>、JSON を扱うときは <strong>json</strong>、SSH で CLI を打つときは <strong>Netmiko</strong> がよく使われる</li>
+</ul>
+
+<h3>RESTCONF で機器の情報を読むスクリプト</h3>
+<pre data-cli="config" data-title="get_interfaces.py">
+import requests   ! HTTP で API を呼ぶライブラリ
+url = "https://10.0.0.1/restconf/data/ietf-interfaces:interfaces"   ! YANG のモデルの場所
+headers = {"Accept": "application/yang-data+json"}   ! 応答を JSON で欲しい
+r = requests.get(url, headers=headers, auth=("admin", "Cisco123"), verify=False)   ! GET で読む。verify=False は証明書を確かめない
+print(r.status_code)   ! 200 なら成功
+data = r.json()   ! JSON を Python の辞書にする
+for intf in data["ietf-interfaces:interfaces"]["interface"]:   ! 配列を1つずつ
+    print(intf["name"], intf["enabled"])   ! GigabitEthernet1 True のように出る
+</pre>
+
+<!-- ============================================================ -->
+<h2>4. YANG と NETCONF・RESTCONF</h2>
+
+<h3>YANG：データの形を決める</h3>
+<p>CLI の出力は機種や OS ごとに形が違い、プログラムで読むのが大変。<strong>YANG</strong> は、機器の設定や状態を<strong>どんな形のデータで表すか</strong>を決める言語（<strong>データモデル</strong>）。形が決まっているので、プログラムから同じやり方で読み書きできる。</p>
+<pre data-cli="config" data-title="ietf-interfaces（YANG のモデルを木の形で表したもの）">
+module: ietf-interfaces
+  +--rw interfaces   ! container：まとまり
+     +--rw interface* [name]   ! list：くり返し。* は複数、[name] はキー
+        +--rw name           string   ! leaf：1つの値と型
+        +--rw description?   string   ! ? は省略できる
+        +--rw type           identityref
+        +--rw enabled?       boolean   ! rw は設定（書ける）、ro は状態（読むだけ）
+</pre>
+<ul>
+  <li><strong>YANG はデータの形</strong>を決めるだけ。データを運ぶのは <strong>NETCONF</strong> や <strong>RESTCONF</strong>、書く形式は XML や JSON</li>
+  <li>モデルには、標準化団体が作るもの（IETF・<strong>OpenConfig</strong>）と、Cisco の機器だけのもの（<strong>ネイティブ</strong>：Cisco-IOS-XE-native）がある</li>
+</ul>
+
+<h3>NETCONF と RESTCONF</h3>
+<table>
+  <thead><tr><th></th><th>NETCONF</th><th>RESTCONF</th></tr></thead>
+  <tbody>
+    <tr><td>運び方</td><td><strong>SSH</strong>（ポート <strong>830</strong>）</td><td><strong>HTTPS</strong>（443）</td></tr>
+    <tr><td>データの形式</td><td><strong>XML</strong> だけ</td><td><strong>JSON</strong> か XML</td></tr>
+    <tr><td>操作</td><td>RPC：<code>&lt;get&gt;</code>、<code>&lt;get-config&gt;</code>、<code>&lt;edit-config&gt;</code>、<code>&lt;lock&gt;</code> など</td><td>HTTP のメソッド：GET・POST・PUT・PATCH・DELETE</td></tr>
+    <tr><td>データストア</td><td><strong>running・candidate・startup</strong> を分けて扱える。candidate に入れてから <code>&lt;commit&gt;</code> できる</td><td>running を直接扱う</td></tr>
+    <tr><td>向いている場面</td><td>まとめて確実に設定する（失敗したら全部戻す）</td><td>Web の技術で手軽に読み書きする</td></tr>
+  </tbody>
+</table>
+<pre data-cli="config" data-title="R1（IOS XE で使えるようにする）">
+username admin privilege 15 secret Cisco123   ! API で使うユーザ（権限 15）
+netconf-yang   ! NETCONF を有効にする（SSH 830）
+ip http secure-server   ! RESTCONF には HTTPS のサーバが要る
+restconf   ! RESTCONF を有効にする
+</pre>
+<p>RESTCONF の URL は <code>https://機器/restconf/data/モデル名:コンテナ/リスト=キー</code> の形。たとえば Gi1 だけを読むなら <code>…/data/ietf-interfaces:interfaces/interface=GigabitEthernet1</code>。</p>
+
+<!-- ============================================================ -->
+<h2>5. REST API</h2>
+
+<h3>HTTP のメソッド</h3>
+<table>
+  <thead><tr><th>メソッド</th><th>操作</th><th>例</th></tr></thead>
+  <tbody>
+    <tr><td><strong>GET</strong></td><td>読む</td><td>機器の一覧を取る</td></tr>
+    <tr><td><strong>POST</strong></td><td>新しく作る</td><td>トークンをもらう、新しい設定を足す</td></tr>
+    <tr><td><strong>PUT</strong></td><td><strong>まるごと置き換える</strong></td><td>インタフェースの設定を全部入れ直す</td></tr>
+    <tr><td><strong>PATCH</strong></td><td><strong>一部だけ変える</strong></td><td>説明（description）だけ変える</td></tr>
+    <tr><td><strong>DELETE</strong></td><td>消す</td><td>設定を消す</td></tr>
+  </tbody>
+</table>
+
+<h3>応答コード</h3>
+<table>
+  <thead><tr><th>コード</th><th>意味</th><th>よくある場面</th></tr></thead>
+  <tbody>
+    <tr><td><strong>200</strong> OK</td><td>成功</td><td>GET で読めた</td></tr>
+    <tr><td><strong>201</strong> Created</td><td>作れた</td><td>POST・PUT で新しく作れた</td></tr>
+    <tr><td><strong>204</strong> No Content</td><td>成功（返すデータはない）</td><td>RESTCONF の PATCH・PUT・DELETE</td></tr>
+    <tr><td><strong>400</strong> Bad Request</td><td>リクエストの形が正しくない</td><td><strong>JSON の書き間違い</strong></td></tr>
+    <tr><td><strong>401</strong> Unauthorized</td><td><strong>認証されていない</strong></td><td>ユーザ名・パスワード・トークンがない、期限切れ</td></tr>
+    <tr><td><strong>403</strong> Forbidden</td><td>認証はできたが<strong>権限がない</strong></td><td>読むだけのユーザで書こうとした</td></tr>
+    <tr><td><strong>404</strong> Not Found</td><td>その場所がない</td><td>URL の書き間違い</td></tr>
+    <tr><td>405 Method Not Allowed</td><td>その場所ではそのメソッドは使えない</td><td>読むだけの場所に POST した</td></tr>
+    <tr><td><strong>500</strong> Internal Server Error</td><td>サーバ側の問題</td><td>機器・コントローラの中のエラー</td></tr>
+  </tbody>
+</table>
+<p>2xx は成功、<strong>4xx は送った側（クライアント）の問題</strong>、<strong>5xx はサーバ側の問題</strong>。</p>
+
+<h3>Catalyst Center の API</h3>
+<p>まず <strong>トークン</strong>をもらい、以後のリクエストのヘッダ <strong>X-Auth-Token</strong> に付ける。</p>
+<pre data-cli="config" data-title="Catalyst Center の API の流れ">
+POST /dna/system/api/v1/auth/token   ! ユーザ名とパスワード（Basic 認証）でトークンをもらう
+GET /dna/intent/api/v1/network-device   ! ヘッダに X-Auth-Token: トークン を付けて、機器の一覧を読む
+</pre>
+<pre data-cli="show" data-title="GET /dna/intent/api/v1/network-device の応答（一部）">
+{
+  "response": [
+    {
+      "hostname": "<span data-tip="機器の名前">edge-r1</span>",
+      "managementIpAddress": "10.10.20.81",
+      "platformId": "C8300-1N1S-6T",
+      "softwareVersion": "17.9.4",
+      "reachabilityStatus": "<span data-tip="Catalyst Center から管理できているか">Reachable</span>",
+      "upTime": "45 days, 3:12:08.00"
+    }
+  ],
+  "version": "1.0"
+}
+</pre>
+<ul>
+  <li>Intent API（<code>/dna/intent/api/…</code>）は、「何をしたいか」で呼ぶノースバウンドの API</li>
+  <li><strong>SD-WAN Manager</strong>（旧 vManage）は、<code>j_security_check</code> にユーザ名とパスワードを POST して<strong>セッションの Cookie</strong> をもらい、書き込みにはさらに <strong>X-XSRF-TOKEN</strong> を付ける</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2>6. EEM（Embedded Event Manager）</h2>
+
+<h3>何のための技術か</h3>
+<p><strong>EEM</strong> は、機器の中で動く自動化。「<strong>何が起きたら</strong>（イベント）」「<strong>何をするか</strong>（アクション）」を<strong>アプレット</strong>にまとめておくと、人がいなくても機器が自分で対応する。障害が起きた瞬間の情報を集める、設定を自動で直す、といった使い方をする。</p>
+<table>
+  <thead><tr><th>イベント</th><th>きっかけ</th></tr></thead>
+  <tbody>
+    <tr><td><code>event syslog pattern "…"</code></td><td>ログが一致したとき（正規表現）</td></tr>
+    <tr><td><code>event timer watchdog time 300</code></td><td>決まった間隔ごと（<code>cron</code> で時刻も指定できる）</td></tr>
+    <tr><td><code>event cli pattern "…"</code></td><td>決まったコマンドが打たれたとき</td></tr>
+    <tr><td><code>event track 1 state down</code></td><td>トラッキングの状態が変わったとき</td></tr>
+    <tr><td><code>event none</code></td><td>手で動かす（<code>event manager run 名前</code>）</td></tr>
+  </tbody>
+</table>
+
+<h3>設定例</h3>
+<pre data-cli="config" data-title="R1">
+event manager applet OSPF-DOWN   ! アプレットの名前
+ event syslog pattern "OSPF-5-ADJCHG.*FULL to DOWN"   ! OSPF の隣接が切れたログ
+ action 1.0 cli command "enable"   ! EEM の CLI はユーザ EXEC から始まる
+ action 2.0 cli command "show ip ospf neighbor | append flash:ospf.txt"   ! そのときの状態をファイルに残す
+ action 3.0 syslog msg "OSPF neighbor down - saved to flash:ospf.txt"   ! ログを出す（%HA_EM-6-LOG）
+</pre>
+<div class="callout warning">
+  <p>アクションの<strong>ラベルは文字として</strong>並べられる。<code>action 10</code> は <code>action 2</code> より<strong>前</strong>に実行される。1.0、2.0 … や 010、020 … のように桁をそろえる。</p>
+</div>
+<p>確かめるときは <code>show event manager policy registered</code>（登録されたアプレット）、<code>show event manager history events</code>（動いた記録）。</p>
+
+<h3>やってみる：EEM</h3>
+<div class="cli-lab" data-lab="eem"></div>
+
+<!-- ============================================================ -->
+<h2>7. 構成管理ツール（Ansible・Puppet・Chef・SaltStack）</h2>
+<p>たくさんの機器を、<strong>あるべき設定</strong>を書いたファイルどおりにそろえるツール。違いは、<strong>機器にエージェント（専用のソフト）が要るか</strong>と、設定を<strong>押し込む（push）か、機器が取りに来る（pull）か</strong>。</p>
+<table>
+  <thead><tr><th></th><th>Ansible</th><th>Puppet</th><th>Chef</th><th>SaltStack</th></tr></thead>
+  <tbody>
+    <tr><td>エージェント</td><td><strong>要らない</strong>（エージェントレス）</td><td>要る</td><td>要る</td><td>要る（minion）。salt-ssh ならエージェントレス</td></tr>
+    <tr><td>やり方</td><td><strong>push</strong></td><td><strong>pull</strong></td><td><strong>pull</strong></td><td>push（pull もできる）</td></tr>
+    <tr><td>つなぎ方</td><td><strong>SSH</strong>・NETCONF・API</td><td>HTTPS</td><td>HTTPS</td><td>ZeroMQ</td></tr>
+    <tr><td>書くもの</td><td><strong>プレイブック</strong>（<strong>YAML</strong>）</td><td>マニフェスト（独自の言語）</td><td>レシピ・クックブック（<strong>Ruby</strong>）</td><td>ステート（YAML）</td></tr>
+  </tbody>
+</table>
+<p>ネットワーク機器にはエージェントを入れにくいので、<strong>エージェントレスの Ansible</strong> がよく使われる。</p>
+<pre data-cli="config" data-title="vlan.yml（Ansible のプレイブック）">
+- name: VLAN を作る   ! プレイの名前
+  hosts: access_switches   ! 対象（インベントリのグループ）
+  gather_facts: no
+  tasks:
+    - name: VLAN 10 と 20   ! タスクの名前
+      cisco.ios.ios_vlans:   ! 使うモジュール（Cisco IOS の VLAN）
+        config:
+          - vlan_id: 10
+            name: SALES
+          - vlan_id: 20
+            name: ENG
+        state: merged   ! いまの設定に足す
+</pre>
+<ul>
+  <li>Ansible は、何度実行しても同じ結果になる（<strong>冪等性</strong>）。すでに VLAN があれば何もしない</li>
+  <li>対象の機器の一覧は<strong>インベントリ</strong>に書く</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2>確認問題</h2>
+<p>カードを押すと答えが出る。</p>
+<div class="flashcards">
+  <div class="fc"><div class="fc-q">次の JSON の誤りは：{'name': 'R1', "up": True,}</div><div class="fc-a"><strong>シングルクォート</strong>（" " にする）、<strong>True</strong>（true にする）、<strong>最後の ,</strong>（消す）。</div></div>
+  <div class="fc"><div class="fc-q">JSON の配列とオブジェクトは、Python では何になるか</div><div class="fc-a">配列は<strong>リスト</strong>、オブジェクトは<strong>辞書</strong>。</div></div>
+  <div class="fc"><div class="fc-q">Python で vlans = [10, 20, 30] のとき、vlans[1] は</div><div class="fc-a"><strong>20</strong>（0 から数える）。</div></div>
+  <div class="fc"><div class="fc-q">YANG と NETCONF の役割の違いは</div><div class="fc-a"><strong>YANG はデータの形</strong>（モデル）を決める。<strong>NETCONF はそのデータを運ぶ</strong>プロトコル。</div></div>
+  <div class="fc"><div class="fc-q">NETCONF のトランスポートとポート番号、データの形式は</div><div class="fc-a"><strong>SSH</strong>、<strong>830</strong>、<strong>XML</strong>。</div></div>
+  <div class="fc"><div class="fc-q">RESTCONF を使えるようにするのに、restconf のほかに必要な設定は</div><div class="fc-a"><strong>ip http secure-server</strong>（HTTPS のサーバ）と、権限 15 のユーザ。</div></div>
+  <div class="fc"><div class="fc-q">設定を candidate に入れてから、まとめて反映できるのはどちらか</div><div class="fc-a"><strong>NETCONF</strong>（commit で反映）。</div></div>
+  <div class="fc"><div class="fc-q">PUT と PATCH の違いは</div><div class="fc-a">PUT は<strong>まるごと置き換える</strong>。PATCH は<strong>一部だけ変える</strong>。</div></div>
+  <div class="fc"><div class="fc-q">API の応答が 401 と 403。それぞれ何が起きているか</div><div class="fc-a">401 は<strong>認証されていない</strong>（トークンがない・期限切れ）。403 は認証はできたが<strong>権限がない</strong>。</div></div>
+  <div class="fc"><div class="fc-q">RESTCONF で PATCH したら 204 が返った。成功か</div><div class="fc-a"><strong>成功</strong>（返すデータがないという意味）。</div></div>
+  <div class="fc"><div class="fc-q">Catalyst Center の API で、トークンを付けるヘッダは</div><div class="fc-a"><strong>X-Auth-Token</strong>。トークンは /dna/system/api/v1/auth/token に POST してもらう。</div></div>
+  <div class="fc"><div class="fc-q">EEM で action 10 と action 2 を書いた。先に動くのは</div><div class="fc-a"><strong>action 10</strong>（ラベルは文字として並べるので "1" が "2" より前）。</div></div>
+  <div class="fc"><div class="fc-q">EEM のアプレットで、configure terminal のアクションが失敗する。何が足りないか</div><div class="fc-a">その前の <strong>action … cli command "enable"</strong>。EEM の CLI はユーザ EXEC から始まる。</div></div>
+  <div class="fc"><div class="fc-q">エージェントが要らず、push で設定する構成管理ツールは。書く形式は</div><div class="fc-a"><strong>Ansible</strong>。プレイブックを <strong>YAML</strong> で書く。</div></div>
+  <div class="fc"><div class="fc-q">Puppet と Chef に共通する特徴は</div><div class="fc-a">機器に<strong>エージェント</strong>が要り、機器が設定を取りに来る（<strong>pull</strong>）。</div></div>
+</div>

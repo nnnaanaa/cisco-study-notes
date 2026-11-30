@@ -24,4 +24,5 @@ window.DOC_FILES = [
   doc("ccnp/encor/04-security.html", "セキュリティ", "SSH・AAA、標準 ACL・拡張 ACL、CoPP、無線、設計"),
   doc("ccnp/encor/05-virtualization.html", "仮想化", "仮想マシン・コンテナ、VRF、GRE・IPsec、LISP、VXLAN"),
   doc("ccnp/encor/06-assurance.html", "ネットワーク保証", "syslog・SNMPv3、NetFlow、SPAN・RSPAN・ERSPAN、IP SLA"),
+  doc("ccnp/encor/07-automation.html", "自動化", "JSON・Python、YANG・NETCONF・RESTCONF、REST API、EEM、Ansible"),
 ];
